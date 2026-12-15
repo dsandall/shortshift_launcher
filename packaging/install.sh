@@ -121,7 +121,7 @@ need_pkgs() {
   echo "$p"
 }
 docker_install_cmd() {
-  pk="$(need_pkgs)"; [ -n "$pk" ] || return
+  pk="$(need_pkgs)"; [ -n "$pk" ] || return 0
   ids="$(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}")"
   for id in $ids; do
     case "$id" in
@@ -206,10 +206,10 @@ setup_docker() {
 # silent, and only where setup_docker would install Docker.
 docker_answer=""
 docker_question() {
-  [ -n "$(need_pkgs)" ] || return
+  [ -n "$(need_pkgs)" ] || return 0
   if [ -n "$wsl" ] && ! command -v docker >/dev/null 2>&1 && { [ -d "/mnt/c/Program Files/Docker/Docker" ] || [ "$(ps -p 1 -o comm= 2>/dev/null)" != systemd ]; }; then return; fi
   case " $(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}") " in *" fedora "*) return ;; esac
-  cmd="$(docker_install_cmd)"; [ -n "$cmd" ] || return
+  cmd="$(docker_install_cmd)"; [ -n "$cmd" ] || return 0
   shown="$(echo "$cmd" | sed 's/env [A-Z_=a-z ]*apt-get/apt-get/')"
   step "shortshift needs $(need_pkgs | sed 's/ / and /'), which is not installed yet"
   if ask "Install it with \`$shown\`?"; then docker_answer=yes; else docker_answer=no; fi
