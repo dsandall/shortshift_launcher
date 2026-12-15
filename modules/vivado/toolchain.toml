@@ -1,0 +1,11 @@
+# vivado toolchain manifest. The shortshift home IS a checkout of this repo, so this
+# toolchain is already in place there — `shortshift install vivado` only bootstraps that
+# checkout and confirms it (nothing to fetch).
+#
+# A thin wrapper around external Vivado + the repo's make flow. `shortshift build
+# --toolchain vivado` drives `make vivado` over the project's shortshift.toml [design].
+# Vivado itself is NOT installed here — set VIVADO_BIN in a config.mk (copy
+# config.mk.example; it's gitignored).
+name = "vivado"
+version = "0.0.0"
+

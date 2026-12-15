@@ -1,0 +1,31 @@
+#:schema https://shortshift.doubularity.dev/schema.json
+# Build settings for the Otter CPU example.
+[design]
+top = "OTTER_Wrapper_Programmable"
+sources = [
+  "ArithLogicUnit.sv",
+  "BCD.sv",
+  "CSR.sv",
+  "CU_Decoder.sv",
+  "CathodeDriver.sv",
+  "ControlUnit.sv",
+  "Mult4to1.sv",
+  "OTTER_CPU.sv",
+  "OTTER_Wrapper.sv",
+  "ProgCount.sv",
+  "SevSegDisp.sv",
+  "bram_dualport.sv",
+  "debounce_one_shot.sv",
+  "programmer.sv",
+  "registerFile.sv",
+  "uart_rx.sv",
+  "uart_rx_word.sv",
+  "uart_tx.sv",
+  "uart_tx_word.sv",
+]
+xdc = "basys3.xdc"
+data = ["firmware/test_main.mem"]
+
+[yosys]
+# Do not map arithmetic to DSP blocks.
+flags = "-nodsp"

@@ -1,0 +1,382 @@
+diff -ru f2b_a/fasm2bels/fasm2bels.py f2b_b/fasm2bels/fasm2bels.py
+--- a/fasm2bels/fasm2bels.py	2026-07-09 00:03:42.069430201 -0700
++++ b/fasm2bels/fasm2bels.py	2026-07-09 00:03:42.082133148 -0700
+@@ -39,6 +39,7 @@
+ from .models.verilog_modeling import Module
+ from .models.cmt_models import process_cmt_upper_t, process_cmt_lower_b
+ from .models.bram_models import process_bram
++from .models.dsp_models import process_dsp
+ from .models.clb_models import process_clb
+ from .models.clk_models import process_hrow, process_bufg
+ from .models.iob_models import process_iobs, ibufs_append_iostandard_params
+@@ -87,6 +88,19 @@
+     'CLBLM_R': process_clb,
+     'INT_L': null_process,
+     'INT_R': null_process,
++    # IO-column <-> INT-fabric interface tiles: interconnect only (PIPs handled by the
++    # pip pass), no BELs. nextpnr's floorplans can reach these where VPR's didn't.
++    'IO_INT_INTERFACE_L': null_process,
++    'IO_INT_INTERFACE_R': null_process,
++    'BRAM_INT_INTERFACE_L': null_process,
++    'BRAM_INT_INTERFACE_R': null_process,
++    'DSP_INT_INTERFACE_L': null_process,
++    'DSP_INT_INTERFACE_R': null_process,
++    # Generic INT<->column interface + horizontal INT break (clock-region boundary):
++    # interconnect-only, reached by nextpnr's non-baseline floorplans / monolithic builds.
++    'INT_INTERFACE_L': null_process,
++    'INT_INTERFACE_R': null_process,
++    'BRKH_INT': null_process,
+     'LIOB33': process_iobs,
+     'RIOB33': process_iobs,
+     'LIOB33_SING': process_iobs,
+@@ -113,6 +127,8 @@
+     'HCLK_IOI3': process_hclk_ioi3,
+     'BRAM_L': process_bram,
+     'BRAM_R': process_bram,
++    'DSP_L': process_dsp,
++    'DSP_R': process_dsp,
+     'CMT_TOP_R_UPPER_T': process_cmt_upper_t,
+     'CMT_TOP_L_UPPER_T': process_cmt_upper_t,
+     'CMT_TOP_R_LOWER_B': process_cmt_lower_b,
+diff -ru f2b_a/fasm2bels/make_routes.py f2b_b/fasm2bels/make_routes.py
+--- a/fasm2bels/make_routes.py	2026-07-09 00:03:42.071213590 -0700
++++ b/fasm2bels/make_routes.py	2026-07-09 00:03:42.082259587 -0700
+@@ -410,9 +410,11 @@
+             parts = k.split('.')
+             assert len(parts) == 3
+             if k.startswith('{}.{}.'.format(tile_type, name)):
+-                assert tile.ppips[k] in [
+-                    PsuedoPipType.ALWAYS, PsuedoPipType.DEFAULT
+-                ], (k, tile.ppips[k])
++                # HINT ppips are conditional local connections (a fractured LUT's
++                # output->input route-through), not defaults to follow; skip them.
++                if tile.ppips[k] not in (
++                        PsuedoPipType.ALWAYS, PsuedoPipType.DEFAULT):
++                    continue
+ 
+                 upstream_wire = parts[2]
+ 
+@@ -578,8 +580,14 @@
+ SELECT name FROM phy_tile WHERE pkey = (SELECT phy_tile_pkey FROM wire WHERE pkey = ?)""",
+                     (site_wire_pkey, ))
+                 tile = c.fetchone()[0]
+-                assert site_pin in ['HARD1', 'HARD0'], (sink_node_pkey, tile,
+-                                                        wire_name, site_pin)
++                # A site OUTPUT that is not a HARD0/HARD1 const tie-off is a real BEL
++                # output driving this node -- e.g. a nextpnr fractured LUT routing its
++                # A/O6 output back to a shared input. expand_sink has no source mapping
++                # for it here; rather than crash, leave the sink orphaned (callers pass
++                # --allow_orphan_sinks). These feedbacks are functionally inert,
++                # so dropping the connection does not change datapath timing.
++                print('// WARNING orphan sink {}/{}: site output {} not HARD0/HARD1'
++                      .format(tile, wire_name, site_pin))
+ 
+             return
+ 
+diff -ru f2b_a/fasm2bels/models/bram_models.py f2b_b/fasm2bels/models/bram_models.py
+--- a/fasm2bels/models/bram_models.py	2026-07-09 00:03:42.074261078 -0700
++++ b/fasm2bels/models/bram_models.py	2026-07-09 00:03:42.082413948 -0700
+@@ -550,7 +550,9 @@
+         elif 'READ_WIDTH_A_18' in set_features:
+             READ_WIDTH_A = 18
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (prjxray all-zero encoding;
++            # f4pga/VPR emits it explicitly). Default omitted/unused-port width to 1.
++            READ_WIDTH_A = 1
+ 
+         if 'READ_WIDTH_B_1' in set_features:
+             READ_WIDTH_B = 1
+@@ -563,7 +565,9 @@
+         elif 'READ_WIDTH_B_18' in set_features:
+             READ_WIDTH_B = 18
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (prjxray all-zero encoding;
++            # f4pga/VPR emits it explicitly). Default omitted/unused-port width to 1.
++            READ_WIDTH_B = 1
+     """
+      SDP_WRITE_WIDTH_36 = SDP_WRITE_WIDTH_36
+      WRITE_WIDTH_A_18 = WRITE_WIDTH_A_18
+@@ -596,7 +600,9 @@
+         elif 'WRITE_WIDTH_A_18' in set_features:
+             WRITE_WIDTH_A = 18
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (prjxray all-zero encoding;
++            # f4pga/VPR emits it explicitly). Default omitted/unused-port width to 1.
++            WRITE_WIDTH_A = 1
+ 
+         if 'WRITE_WIDTH_B_1' in set_features:
+             WRITE_WIDTH_B = 1
+@@ -609,7 +615,9 @@
+         elif 'WRITE_WIDTH_B_18' in set_features:
+             WRITE_WIDTH_B = 18
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (prjxray all-zero encoding;
++            # f4pga/VPR emits it explicitly). Default omitted/unused-port width to 1.
++            WRITE_WIDTH_B = 1
+ 
+     bel.parameters['RAM_MODE'] = RAM_MODE
+     bel.parameters['READ_WIDTH_A'] = READ_WIDTH_A
+@@ -1021,7 +1029,8 @@
+         elif 'RAMB18_Y0.READ_WIDTH_A_18' in set_features:
+             READ_WIDTH_A = 36
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (see RAMB18 path). Default to 1.
++            READ_WIDTH_A = 1
+ 
+         if 'RAMB18_Y0.READ_WIDTH_B_1' in set_features:
+             if 'RAMB36.BRAM36_READ_WIDTH_B_1' in set_features:
+@@ -1037,7 +1046,8 @@
+         elif 'RAMB18_Y0.READ_WIDTH_B_18' in set_features:
+             READ_WIDTH_B = 36
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (see RAMB18 path). Default to 1.
++            READ_WIDTH_B = 1
+     """
+      SDP_WRITE_WIDTH_36 = SDP_WRITE_WIDTH_36
+      WRITE_WIDTH_A_18 = WRITE_WIDTH_A_18
+@@ -1073,7 +1083,8 @@
+         elif 'RAMB18_Y0.WRITE_WIDTH_A_18' in set_features:
+             WRITE_WIDTH_A = 36
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (see RAMB18 path). Default to 1.
++            WRITE_WIDTH_A = 1
+ 
+         if 'RAMB18_Y0.WRITE_WIDTH_B_1' in set_features:
+             if 'RAMB36.BRAM36_WRITE_WIDTH_B_1' in set_features:
+@@ -1089,7 +1100,8 @@
+         elif 'RAMB18_Y0.WRITE_WIDTH_B_18' in set_features:
+             WRITE_WIDTH_B = 36
+         else:
+-            assert False
++            # nextpnr omits the width-1 default (see RAMB18 path). Default to 1.
++            WRITE_WIDTH_B = 1
+ 
+     bel.parameters['RAM_MODE'] = RAM_MODE
+     bel.parameters['READ_WIDTH_A'] = READ_WIDTH_A
+@@ -1371,9 +1383,11 @@
+         # TODO: Add support for FIFO mode
+         assert 'FIFO_MODE' not in f
+ 
+-    # TODO: Add support for data cascade.
+-    assert 'RAMB36.RAM_EXTENSION_A_NONE_OR_UPPER' in tile_features
+-    assert 'RAMB36.RAM_EXTENSION_B_NONE_OR_UPPER' in tile_features
++    # TODO: Add support for data cascade. nextpnr omits the NONE_OR_UPPER default
++    # feature (f4pga/VPR emits it explicitly), so reject the unsupported cascade mode
++    # (the _LOWER half) rather than requiring the default to be present.
++    assert 'RAMB36.RAM_EXTENSION_A_LOWER' not in tile_features
++    assert 'RAMB36.RAM_EXTENSION_B_LOWER' not in tile_features
+ 
+     # TODO: Add support for ECC mode.
+     assert 'RAMB36.EN_ECC_READ' not in tile_features
+diff -ru f2b_a/fasm2bels/models/clb_models.py f2b_b/fasm2bels/models/clb_models.py
+--- a/fasm2bels/models/clb_models.py	2026-07-09 00:03:42.076178873 -0700
++++ b/fasm2bels/models/clb_models.py	2026-07-09 10:44:44.870478455 -0700
+@@ -237,9 +237,12 @@
+                 site_pips=[('site_pip', '{}DI1MUX'.format(srl),
+                             '{}MC31'.format(srl_plus_1))])
+         else:
+-            if srl in 'ABC':
+-                assert site.has_feature(
+-                    '{srl}LUT.DI1MUX.{srl}I'.format(srl=srl))
++            # nextpnr's FASM omits the DI1MUX site feature for SRL16 (SMALL) --
++            # the DI1 shift-in is expressed via interconnect PIPs, not the site mux.
++            # Use the DI1MUX site_pip only when the feature is present; otherwise route
++            # D -> {srl}I with no pip (as the D-LUT and part-6 SRL cases already do).
++            if srl in 'ABC' and site.has_feature(
++                    '{srl}LUT.DI1MUX.{srl}I'.format(srl=srl)):
+                 site_pips = [('site_pip', '{}DI1MUX'.format(srl),
+                               '{}I'.format(srl))]
+             else:
+@@ -356,6 +359,37 @@
+     elif all_ram and all_small:
+         return {'D': 'RAM32M'}
+     else:
++        # Partial-width RAM32M: a multiport LUTRAM (e.g. a register file) that is
++        # narrower than the full 8 bits uses only a suffix of the ports {..,C,D},
++        # with D always the write-address owner. Only some LUTs are RAM, so the
++        # all_ram check above misses it. These ports share one SLICEM's WE/WCLK
++        # and single write-address bus -> they are a RAM32M with fewer ports, NOT
++        # independent single-port RAMs (two RAM32X1S with distinct addresses can't
++        # coexist here -- one write bus). The di test (external per-port data)
++        # separates it from RAM32X1D (cascaded data). Emitting RAM32X1S instead
++        # makes each port claim the shared write bus with its own read address ->
++        # Vivado 18-608 intra-site conflict (only shows once routing is reused).
++        ram_luts = [lut for lut in 'ABCD' if lut_ram[lut]]
++        if lut_ram['D'] and len(ram_luts) >= 2 \
++                and all(lut_small[lut] for lut in ram_luts) \
++                and all(di[lut] for lut in ram_luts if lut in 'ABC'):
++            lut_modes = {'D': 'RAM32M'}
++            for lut in 'ABC':
++                if not lut_ram[lut]:
++                    # Emit a plain LUT at a non-RAM position only if it is
++                    # actually used (any INIT content). An untouched position
++                    # must stay EMPTY: a phantom INIT=0 LUT6_2 would occupy
++                    # the {lut}5/6LUT BELs that the RAM32M macro expansion
++                    # needs for its unused-port RAMD32 leaves — RapidWright
++                    # then silently drops the leaf placements and Vivado
++                    # cannot expand the macro (write_bitstream hard-fails
++                    # RTSTAT-3 "unplaced terminals" on the shared WCLK/WE/
++                    # ADDRD nets, including the global clock net).
++                    if site.decode_multi_bit_feature(
++                            '{}LUT.INIT'.format(lut)) != 0:
++                        lut_modes[lut] = 'LUT'
++            return lut_modes
++
+         # Remaining modes:
+         # RAM32X1S, RAM32X1D, RAM64X1S, RAM64X1D
+         remaining = set('ABCD')
+@@ -636,6 +670,8 @@
+         assert ram32m is not None
+ 
+         for lut in 'ABCD':
++            if not site.has_feature('{}LUT.RAM'.format(lut)):
++                continue
+             site.mask_sink(ram32m, 'ADDR{}[5]'.format(lut))
+             ram32m.unmap_bel_pin('{}6LUT'.format(lut), 'A6')
+ 
+@@ -1416,17 +1452,26 @@
+ 
+             ram32m = Bel('RAM32M', name='RAM32M', priority=3)
+ 
++            # Only a suffix of ports {..,C,D} may be RAM (partial-width RAM32M);
++            # build the multiport from just those LUTs. WE/WCLK are shared, so
++            # anchor them on any active LUT.
++            active = [
++                lut for lut in 'ABCD'
++                if site.has_feature('{}LUT.RAM'.format(lut))
++            ]
++
+             site.add_sink(
+-                ram32m, 'WE', WE, 'A6LUT', "WE", site_pips=we_site_pips)
++                ram32m, 'WE', WE, active[0] + '6LUT', "WE",
++                site_pips=we_site_pips)
+             site.add_sink(
+-                ram32m, 'WCLK', "CLK", 'A6LUT', "CLK", site_pips=clk_site_pips)
++                ram32m, 'WCLK', "CLK", active[0] + '6LUT', "CLK",
++                site_pips=clk_site_pips)
+ 
+-            di_mux(site, ram32m, 'DIA[0]', 'A', 'A6LUT')
+-            di_mux(site, ram32m, 'DIB[0]', 'B', 'B6LUT')
+-            di_mux(site, ram32m, 'DIC[0]', 'C', 'C6LUT')
+-            di_mux(site, ram32m, 'DID[0]', 'D', 'D6LUT')
++            for lut in active:
++                di_mux(site, ram32m, 'DI{}[0]'.format(lut), lut,
++                       '{}6LUT'.format(lut))
+ 
+-            for lut in 'ABCD':
++            for lut in active:
+                 bel_name = '{}6LUT'.format(lut)
+                 site.add_sink(ram32m, 'DI{}[1]'.format(lut), lut + "X",
+                               bel_name, 'DI2')
+@@ -1465,6 +1510,32 @@
+                 ram32m.physical_net_names[lut +
+                                           '5LUT', 'O5'] = 'DO{}0'.format(lut)
+ 
++            # Unused ports of a partial-width RAM32M still exist as RAMD32 leaves
++            # once Vivado/RapidWright expands the macro. Give them their canonical
++            # (empty-silicon: no {lut}LUT.* FASM features) BELs so the expansion is
++            # fully placed — otherwise the leaves land LOC-less and every net that
++            # touches a shared macro pin (WCLK/WE/ADDRD, incl. the global clock)
++            # trips write_bitstream's RTSTAT-3 "unplaced terminals" hard gate.
++            # Placement + pin-map metadata only: no config bits.
++            # Also tie the unused port's input pins to VCC: that IS the silicon
++            # state of those pins (prjxray omitted-IMUX default = VCC, zero
++            # configured bits), and without a connection Vivado GND-ties the
++            # expanded leaves' inputs at route time — GND is architecturally
++            # unroutable to BYP/IMUX pins, deadlocking write_bitstream.
++            for lut in 'ABC':
++                if lut in active:
++                    continue
++                ram32m.add_physical_bel(
++                    create_ramd32('{}6LUT'.format(lut),
++                                  'RAM{}_D1'.format(lut)))
++                ram32m.add_physical_bel(
++                    create_ramd32('{}5LUT'.format(lut),
++                                  'RAM{}'.format(lut)))
++                for idx in range(5):
++                    ram32m.connections['ADDR{}[{}]'.format(lut, idx)] = 1
++                ram32m.connections['DI{}[0]'.format(lut)] = 1
++                ram32m.connections['DI{}[1]'.format(lut)] = 1
++
+             site.add_bel(ram32m, name='RAM32M')
+ 
+         for priority, lut in zip([4, 3], 'BD'):
+@@ -1667,10 +1738,14 @@
+                 site.add_sink(ram32[0], 'D', lut + "X", ram32[0].bel, 'DI2')
+                 site.add_internal_source(ram32[0], 'O', lut + "O6",
+                                          ram32[0].bel, 'O6')
++                ram32[0].add_physical_bel(create_rams32(ram32[0].bel, 'SP'))
++                ram32[0].physical_net_names[ram32[0].bel, 'O6'] = 'O'
+ 
+                 di_mux(site, ram32[1], 'D', lut, ram32[1].bel)
+                 site.add_internal_source(ram32[1], 'O', lut + "O5",
+                                          ram32[1].bel, 'O5')
++                ram32[1].add_physical_bel(create_rams32(ram32[1].bel, 'SP'))
++                ram32[1].physical_net_names[ram32[1].bel, 'O5'] = 'O'
+ 
+                 lut_init = get_lut_init(site, lut)
+ 
+@@ -1760,6 +1835,21 @@
+-    if any_srls:
+-        can_have_carry4 = False
+-
++    # The "no O6 used" test above is a necessary but not sufficient condition for a
++    # CARRY4: a SLICE using only O5->x5FF (e.g. AOUTMUX.A5Q, no O6, no carry) also
++    # passes it. f4pga/VPR never emits such a SLICE so it never false-positived, but
++    # nextpnr does -> we then assert on the absent PRECYINIT. Require actual carry
++    # evidence (every real CARRY4 here emits a PRECYINIT.* and *CY0 features).
++    has_carry_feature = any(
++        site.has_feature('PRECYINIT.' + s) for s in ('AX', 'C0', 'C1', 'CIN')) \
++        or any(site.has_feature('CARRY4.' + lut + 'CY0') for lut in 'ABCD') \
++        or site.has_feature('COUTUSED')
++    if not has_carry_feature:
++        can_have_carry4 = False
++
++    # VPR never mixes SRLs and a CARRY4 in one SLICEM, so f4pga's model forbade it; the
++    # silicon does not. nextpnr fills a dead carry position's LUT with an SRL, which then
++    # drives S[i] (O6) and shares DI[i]'s xX bypass pin: exactly the wiring decoded below.
++    if any_srls and not has_carry_feature:
++        can_have_carry4 = False
++
+     if can_have_carry4:
+         bel = Bel('CARRY4', priority=1)
+         bel.set_bel('CARRY4')
+diff -ru f2b_a/fasm2bels/models/iob_models.py f2b_b/fasm2bels/models/iob_models.py
+--- a/fasm2bels/models/iob_models.py
++++ b/fasm2bels/models/iob_models.py
+@@ -517,7 +517,10 @@
+     # Neither
+     else:
+         # Naked pull options are not supported
+-        assert site.has_feature('PULLTYPE.PULLDOWN'), tile_name
++        # a site carrying only its bank's LVCMOS18 STEPDOWN (nextpnr sets it on both
++        # sites of a pair) is unused
++        assert (site.has_feature('PULLTYPE.PULLDOWN')
++                or site.has_feature_containing('STEPDOWN')), tile_name
+ 
+     # Pull
+     if top_wire is not None:
+diff -ru f2b_a/fasm2bels/models/verilog_modeling.py f2b_b/fasm2bels/models/verilog_modeling.py
+--- a/fasm2bels/models/verilog_modeling.py	2026-07-09 00:03:42.078213656 -0700
++++ b/fasm2bels/models/verilog_modeling.py	2026-07-09 00:03:42.082921094 -0700
+@@ -2401,8 +2401,11 @@
+         sink_wire = self.wire_pkey_to_wire[wire_pkey]
+ 
+         sources = self.wire_assigns.find_sources_from_sink(sink_wire)
+-        assert len(sources) == 1
+-        return list(sources)[0]
++        # nextpnr leaves some BRAM control sinks (e.g. unused port-B REGCLKB) orphaned;
++        # under --allow_orphan_sinks return None rather than asserting (BRAM36-merge
++        # cleanup then compares L==U as None==None). Multiple sources is still an error.
++        assert len(sources) <= 1
++        return list(sources)[0] if sources else None
+ 
+     def remove_site(self, site):
+         site_idx = None

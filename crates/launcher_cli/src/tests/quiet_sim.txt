@@ -1,0 +1,5 @@
+[sim] iverilog -g2012 -s tb_rca -o build/sim_tb_rca tb_rca.v rca.v
+[sim] vvp -n build/sim_tb_rca
+VCD info: dumpfile build/rca.vcd opened for output.
+PASS: all 256 sums correct
+tb_rca.v:23: $finish called at 2560000 (1ps)

@@ -1,0 +1,4 @@
+[design]
+top = "dsp_mac"
+sources = ["dsp_mac.v"]
+xdc = "basys3.xdc"

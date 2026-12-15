@@ -1,0 +1,20 @@
+PackageIdentifier: dsandall.shortshift
+PackageVersion: 0.2.0
+PackageLocale: en-US
+Publisher: Dylan Sandall
+PackageName: shortshift
+License: MIT
+ShortDescription: FPGA build flows (open yosys/nextpnr, openXC7, Vivado) for Xilinx 7-series, run inside WSL2
+Description: |-
+  shortshift builds, simulates and flashes Xilinx 7-series designs (Basys3 and others)
+  through open toolchains (yosys + nextpnr) or Vivado, and keeps a record of every build. On Windows it runs inside WSL2: after
+  `winget install dsandall.shortshift`, run `shortshift setup` once to install WSL, Docker
+  and the launcher; then use `shortshift build`, `shortshift run` and `shortshift flash`
+  from any terminal.
+Tags:
+  - fpga
+  - xilinx
+  - nextpnr
+  - yosys
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

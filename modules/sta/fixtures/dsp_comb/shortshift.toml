@@ -1,0 +1,4 @@
+[design]
+top = "dsp_comb"
+sources = ["dsp_comb.v"]
+xdc = "basys3.xdc"

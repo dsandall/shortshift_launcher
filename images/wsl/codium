@@ -1,0 +1,34 @@
+#!/bin/sh
+# `codium` in the shortshift WSL system: Windows' VSCodium, on a folder of this Linux system
+# (\\wsl.localhost\...). Its extensions run on Windows and its terminal opens here. The
+# system keeps Windows' PATH out (appendWindowsPath=false), so VSCodium's `bin` folder comes
+# from setup's record, else from where its installer puts it. `codium` alone opens the
+# current folder.
+rec=$(cat /etc/shortshift/codium-bin 2>/dev/null)
+bin=""
+if [ -n "$rec" ] && b=$(wslpath -u "$rec" 2>/dev/null) && [ -d "$b" ]; then
+    bin=$b
+fi
+if [ -z "$bin" ]; then
+    for b in /mnt/c/Users/*/AppData/Local/Programs/VSCodium/bin /mnt/c/"Program Files"/VSCodium/bin; do
+        [ -d "$b" ] && bin=$b && break
+    done
+fi
+app=$(dirname "$bin")
+if [ -z "$bin" ] || [ ! -f "$app/VSCodium.exe" ]; then
+    echo "codium: VSCodium is not installed on Windows. Run shortshift.exe setup in PowerShell." >&2
+    exit 127
+fi
+# VSCodium's own `bin/codium` looks for a WSL extension it does not have; run its CLI
+# directly, as that script does without one
+export WSLENV="ELECTRON_RUN_AS_NODE/w:$WSLENV"
+cli=$(wslpath -m "$app/resources/app/out/cli.js")
+[ $# -eq 0 ] && set -- .
+for a in "$@"; do
+    case "$a" in
+        -*) set -- "$@" "$a" ;;
+        *) set -- "$@" "$(wslpath -w "$(realpath -m "$a")")" ;;
+    esac
+    shift
+done
+ELECTRON_RUN_AS_NODE=1 exec "$app/VSCodium.exe" "$cli" "$@" </dev/null

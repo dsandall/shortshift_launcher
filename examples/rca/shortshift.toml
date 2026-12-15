@@ -1,0 +1,9 @@
+#:schema https://shortshift.doubularity.dev/schema.json
+[design]
+top = "rca_top"
+sources = ["rca.v"]
+xdc = "basys3.xdc"
+
+[sim]
+top = "tb_rca"
+sources = ["tb_rca.v"]

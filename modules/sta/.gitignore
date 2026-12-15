@@ -1,0 +1,20 @@
+# Cached connection DB (~460 MB, rebuilt on first run) and staged build contexts.
+xc7a50t_conn.db
+# RapidWright bridge jars (~100 MB each): local oracle artifacts, not source.
+# run_sta.sh prefers rapidwright-new.jar when present; the rw-<ver>.jar are the
+# version-bisect builds. Provenance travels as a sha256 in the verdict
+# JSON, so the binaries stay out of the tree.
+*.jar
+fasm2bels/tree/
+fasm2bels/json2dcp.java
+json2dcp.java
+# Spike / per-run Vivado outputs written into this dir.
+*_summary.rpt
+*_setup.rpt
+*_hold.rpt
+*_slack.json
+*.jou
+*.log
+vivado.log
+.Xil/
+clockInfo.txt

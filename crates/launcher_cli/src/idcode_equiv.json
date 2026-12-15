@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "comment": "Same-die IDCODE equivalence table. Convention: COMPILE EVERYTHING AS 50t — 35t-ness is purely a flash-time property of the physical die, so the flash boundary owns the adaptation. ONE source of truth: mega_tester.idcode (python, the flash patch) and sstore hil.rs (Rust, the record-time guard) both read THIS file. The IDCODE word follows the Type1 write command bytes 30 01 80 01; part strings are equal length so the ascii header patch is byte-for-byte. Patched-bit flight proven on silicon 2026-07-11 (exp_patched.bit, axi_stream_test PASS; prjxray streams carry no CRC over the header).",
+  "boards": {
+    "basys3": { "die_idcode": "0362d093" }
+  },
+  "equivalences": [
+    {
+      "from_idcode": "0362c093",
+      "to_idcode": "0362d093",
+      "from_part": "xc7a50tcpg236-1",
+      "to_part": "xc7a35tcpg236-1",
+      "why": "xc7a35t = software-limited xc7a50t: identical fabric/chipdb, different config IDCODE"
+    }
+  ]
+}

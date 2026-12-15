@@ -1,0 +1,54 @@
+# shortshift-oracle-data — one part's STA oracle data, as a package the launcher unpacks
+# into <home>/oracle/<device>/ (like a chipdb package). The xc7a50t/35t data
+# stays baked into the STA image; every other part gets one of these.
+#
+#   /oracle/conn.db                       fasm2bels connection database for PART, built
+#                                         by the STA image's own fasm2bels from its
+#                                         prjxray-db (381966a7); deterministic
+#   /oracle/rapidwright/<die>_db.dat(.md5) RapidWright 2022.2.1's device database, fetched
+#                                         from data.rapidwright.io
+# Both are checked against oracle_data.sha256: no pin, no package. A new part gets its
+# pins by building once and reviewing the shas the failure prints.
+#   /oracle/identity.json                 part, family, die and both sha256s
+#
+#   docker build --build-arg STA_IMAGE=<installed sta image> --build-arg PART=xc7a100tcsg324-1 \
+#     -f Dockerfile.oracle-data -t shortshift-oracle-data:xc7a100tcsg324 .
+#
+# A large Kintex-7's connection database takes several GB of memory and disk.
+
+ARG STA_IMAGE
+ARG JDK=eclipse-temurin:17-jdk@sha256:0a05b81b23c4695bbf6bfcd057feb642db27709891e77b97eedfd564800b4ffe
+
+FROM ${STA_IMAGE} AS sta
+
+# Prewarm against the image's own pinned jar (the STA image ships a JRE only)
+FROM ${JDK} AS prewarm
+COPY --from=sta /opt/sta/rapidwright.jar /tmp/rapidwright.jar
+COPY Prewarm.java /tmp/prewarm/Prewarm.java
+RUN javac --release 17 -cp /tmp/rapidwright.jar -d /prewarm /tmp/prewarm/Prewarm.java
+
+FROM sta AS build
+ARG PART
+COPY --from=prewarm /prewarm /tmp/prewarm
+COPY oracle_data.sha256 /tmp/pins
+COPY oracle_data_identity.py /tmp/identity.py
+RUN test -n "$PART" && mkdir -p /oracle/rapidwright && \
+    FAMILY="$(python3 /tmp/identity.py --family "$PART")" && \
+    /opt/sta/venv/bin/python -m fasm2bels.database.create_channels \
+      --db-root /opt/sta/prjxray-db/$FAMILY --part "$PART" \
+      --connection-database-output /oracle/conn.db && \
+    PIN="$(grep "  conn_db/$PART.db\$" /tmp/pins | cut -d' ' -f1)" && \
+    GOT="$(sha256sum /oracle/conn.db | cut -d' ' -f1)" && \
+    { [ "$PIN" = "$GOT" ] || { echo "conn.db for $PART: sha256 $GOT, pin '${PIN:-none}' (oracle_data.sha256)" >&2; exit 1; }; }
+RUN FAMILY="$(python3 /tmp/identity.py --family "$PART")" && \
+    DIE="$(python3 /tmp/identity.py --die "$PART")" && \
+    HOME=/tmp/rwhome java -cp /opt/sta/rapidwright.jar:/tmp/prewarm Prewarm "$PART" && \
+    D=/tmp/rwhome/.local/share/RapidWright/data/devices && \
+    PIN="$(grep "  rapidwright/$FAMILY/${DIE}_db.dat\$" /tmp/pins | cut -d' ' -f1)" && \
+    GOT="$(sha256sum $D/$FAMILY/${DIE}_db.dat | cut -d' ' -f1)" && \
+    { [ "$PIN" = "$GOT" ] || { echo "$FAMILY/${DIE}_db.dat: sha256 $GOT, pin '${PIN:-none}' (oracle_data.sha256)" >&2; exit 1; }; } && \
+    cp $D/$FAMILY/${DIE}_db.dat $D/$FAMILY/${DIE}_db.dat.md5 /oracle/rapidwright/ && \
+    python3 /tmp/identity.py --write "$PART" /oracle && cat /oracle/identity.json
+
+FROM scratch
+COPY --from=build /oracle/ /oracle/

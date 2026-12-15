@@ -1,0 +1,19 @@
+/target/
+# per-project compiler zones and records
+examples/*/build/
+examples/*/out/
+examples/*/.sstore/
+examples/*/.vault/
+tests/corpus/*/build/
+tests/corpus/*/out/
+tests/corpus/*/.sstore/
+tests/corpus/*/.vault/
+# installed toolchain checkouts and per-user files under modules/ (tracked: vivado,
+# openxc7, sta, images.toml); /toolchains is the pre-modules layout of older homes
+/modules/opensstore/
+/modules/images.local.toml
+/modules/vivado/config.mk
+/modules/vivado/build/
+/toolchains/
+/.shortshift/
+__pycache__/

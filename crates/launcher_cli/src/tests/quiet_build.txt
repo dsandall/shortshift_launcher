@@ -1,0 +1,26 @@
+/usr/local/bin/yosys \
+  -p "read_verilog /usr/local/bin/../share/yosys/xilinx/cells_sim.v; blackbox *; read_slang rca.v --top rca_top --timescale 1ns/1ns --relax-enum-conversions" \
+   \
+  -p "synth_xilinx -flatten -family xc7  -top rca_top" \
+  -l build/opensstore/yosys.log -o build/opensstore/rca_top.json
+Parsing Verilog input from `/usr/local/bin/../share/yosys/xilinx/cells_sim.v' to AST representation.
+/usr/local/bin/../share/yosys/xilinx/cells_sim.v:84: Warning: Yosys has only limited support for tri-state logic at the moment.
+/usr/local/bin/../share/yosys/xilinx/cells_sim.v:102: Warning: Yosys has only limited support for tri-state logic at the moment.
+/usr/local/bin/nextpnr-himbaechel \
+  --device xc7a50tcpg236-1 --chipdb /opt/chipdb/xc7a50t.bin -o xdc=basys3.xdc -o fasm=build/opensstore/rca_top.fasm \
+  --json build/opensstore/rca_top.json \
+  --write build/opensstore/rca_top_routed.json \
+  --log build/opensstore/nextpnr.log --timing-allow-fail \
+  
+Info: Using uarch 'xilinx' for device 'xc7a50tcpg236-1'
+
+Info: Parsing XDC file...
+
+Info: Program finished normally.
+python3 /usr/local/bin/fasm2frames \
+  --part xc7a50tcpg236-1 --db-root /usr/share/himbaechel/prjxray-db/artix7 \
+  build/opensstore/rca_top.fasm > build/opensstore/rca_top.frames
+/usr/local/bin/xc7frames2bit \
+  --part-file /usr/share/himbaechel/prjxray-db/artix7/xc7a50tcpg236-1/part.yaml \
+  --part-name xc7a50tcpg236-1 --frm-file build/opensstore/rca_top.frames \
+  --output-file build/opensstore/rca_top.bit

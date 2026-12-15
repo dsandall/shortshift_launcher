@@ -1,0 +1,134 @@
+# shortshift-sta — the Vivado STA oracle's container half in one image: fasm2bels
+# (FASM -> FPGA-interchange netlists) and RapidWright 2022.2.1 (interchange -> DCP), built
+# from pinned sources on shortshift-base. Vivado itself stays on the host.
+#
+#   /opt/sta/rapidwright.jar   RapidWright 2022.2.1 standalone (GitHub release
+#                              v2022.2.1-beta; sha256 7c67d3fa…, oracle key material;
+#                              later versions drop routing)
+#   /opt/sta/gson.jar          gson 2.8.5 (Maven Central)
+#   /opt/sta/prjxray-db        -> the base's prjxray-db (381966a7, same as both nextpnr builds)
+#   /opt/sta/xc7a50t_conn.db   fasm2bels connection database, built here
+#   /opt/sta/schema/{interchange,capnp}  FPGA interchange + capnproto-java schemas
+#   /opt/sta/bin/bitread       prjxray bitread, built from the prjxray commit fasm2bels pins
+#                              (ae546d6b, the same checkout as the venv's prjxray python)
+#   /opt/sta/bin/bit2fasm      that checkout's utils/bit2fasm.py, wired to the bitread above
+#                              (sta-fidelity: both bitstreams -> canonical FASM, one tool+db)
+#   /opt/sta/identity.json     sha256 of the jar, the conn.db, bitread and the artix7
+#                              prjxray-db tree, plus the prjxray and prjxray-db commits
+#   /opt/sta/venv              fasm2bels + deps (its own prjxray python at ae546d6b)
+#   /opt/sta/jre               Temurin 17 JRE
+#   /opt/sta/home              HOME: RapidWright's unpacked data + the xc7a50t device db
+#                              (fetched at build from data.rapidwright.io, sha256 544ce444…;
+#                              without it every oracle run downloads it)
+#
+# Build (from modules/sta):
+#   docker build --build-arg BASE=shortshift-base:dev -f Dockerfile.sta -t shortshift-sta:dev .
+
+ARG BASE=ghcr.io/dsandall/shortshift-base:5
+ARG JRE=eclipse-temurin:17.0.13_11-jre@sha256:38e0afc86a10bf4cadbf1586fb617b3a9a4d09c9a0be882e29ada4ed0895fc84
+
+FROM ${JRE} AS jre
+
+# ── sources, all pinned ──
+FROM debian:trixie-slim AS src
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git ca-certificates curl patch && rm -rf /var/lib/apt/lists/*
+# f4pga-xc-fasm2bels at the commit f4pga-arch-defs 8560c7fd vendors
+ARG FASM2BELS_COMMIT=24d1e31ad8322ce48018ff0ef790103bd8450d66
+RUN git clone https://github.com/chipsalliance/f4pga-xc-fasm2bels.git /opt/sta/src/fasm2bels && \
+    cd /opt/sta/src/fasm2bels && git checkout ${FASM2BELS_COMMIT} && \
+    git submodule update --init third_party/prjxray third_party/fpga-interchange-schema \
+        third_party/capnproto-java && \
+    git -C third_party/prjxray rev-parse HEAD | grep -q ^ae546d6b7648 && \
+    git -C third_party/fpga-interchange-schema rev-parse HEAD | grep -q ^78abf3f30770 && \
+    git -C third_party/capnproto-java rev-parse HEAD | grep -q ^f3e66a6e0b69 && \
+    find . -name .git -prune -exec rm -rf {} +
+COPY fasm2bels/nextpnr_fasm.patch /tmp/nextpnr_fasm.patch
+COPY fasm2bels/dsp_models.py /tmp/dsp_models.py
+RUN cd /opt/sta/src/fasm2bels && patch -p1 < /tmp/nextpnr_fasm.patch && \
+    cp /tmp/dsp_models.py fasm2bels/models/dsp_models.py
+# the two git deps fasm2bels names, at the commits the last oracle image ran
+ARG PFI_COMMIT=04a02101d1f7f03a2d33716192fb478e1e8605af
+ARG RRG_COMMIT=b8f0ebb6fd9842ae8bb7ff51a0adc5f76a853802
+RUN git clone https://github.com/chipsalliance/python-fpga-interchange.git /opt/sta/src/pfi && \
+    git -C /opt/sta/src/pfi checkout ${PFI_COMMIT} && \
+    git clone https://github.com/chipsalliance/f4pga-rr-graph.git /opt/sta/src/rr-graph && \
+    git -C /opt/sta/src/rr-graph checkout ${RRG_COMMIT}
+RUN mkdir -p /out && \
+    curl -fsSL -o /out/rapidwright.jar \
+      https://github.com/Xilinx/RapidWright/releases/download/v2022.2.1-beta/rapidwright-2022.2.1-standalone-lin64.jar && \
+    echo "7c67d3fae5d3bb64a8c5c23314631206fab70b34e6ff433e99957be7a4e141bc  /out/rapidwright.jar" | sha256sum -c && \
+    curl -fsSL -o /out/gson.jar https://repo1.maven.org/maven2/com/google/code/gson/gson/2.8.5/gson-2.8.5.jar && \
+    echo "233a0149fc365c9f6edbd683cfe266b19bdc773be98eabdaf6b3c924b48e7d81  /out/gson.jar" | sha256sum -c
+
+# ── bitread from the prjxray commit the fasm2bels checkout pins (bit2fasm's reader) ──
+FROM debian:trixie-slim AS bitread
+ENV DEBIAN_FRONTEND=noninteractive
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    git ca-certificates build-essential cmake && rm -rf /var/lib/apt/lists/*
+ARG PRJXRAY_COMMIT=ae546d6b7648bf4df9cf63f0b25b2028b5623c43
+RUN git clone https://github.com/f4pga/prjxray.git /src && cd /src && \
+    git checkout ${PRJXRAY_COMMIT} && \
+    git submodule update --init third_party/abseil-cpp third_party/cctz \
+        third_party/googletest third_party/gflags third_party/yaml-cpp \
+        third_party/sanitizers-cmake && \
+    sed -i '/#include <absl\/types\/span.h>/a #include <cstdint>' \
+        lib/include/prjxray/memory_mapped_file.h && \
+    mkdir build && cd build && \
+    # C++14 for the whole tree: prjxray sets it only after adding abseil, and an abseil
+    # built at the compiler's default (17) aliases absl::string_view/variant to std::,
+    # an ABI bitread cannot link against
+    cmake -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DCMAKE_CXX_STANDARD=14 .. && \
+    make -j$(nproc) bitread && \
+    install -D -m 0755 tools/bitread /out/bitread
+
+# ── python env + the connection database ──
+FROM ${BASE} AS py
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-venv python3-dev build-essential cmake pkg-config capnproto libcapnp-dev \
+    default-jdk-headless uuid-dev git \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=src /opt/sta/src /opt/sta/src
+COPY requirements.sta.txt /opt/sta/requirements.txt
+RUN python3 -m venv /opt/sta/venv && \
+    /opt/sta/venv/bin/pip install --no-cache-dir -r /opt/sta/requirements.txt && \
+    cd /opt/sta/src && \
+    /opt/sta/venv/bin/pip install --no-cache-dir --no-deps --no-build-isolation \
+        -e fasm2bels/third_party/prjxray -e ./pfi -e ./rr-graph -e ./fasm2bels && \
+    /opt/sta/venv/bin/python -c "import fasm2bels.fasm2bels; print('fasm2bels import OK')"
+COPY --from=src /out/rapidwright.jar /tmp/rapidwright.jar
+COPY Prewarm.java /tmp/prewarm/Prewarm.java
+RUN javac --release 17 -cp /tmp/rapidwright.jar -d /opt/sta/prewarm /tmp/prewarm/Prewarm.java
+RUN /opt/sta/venv/bin/python -m fasm2bels.database.create_channels \
+      --db-root /usr/share/nextpnr-xilinx/external/prjxray-db/artix7 \
+      --part xc7a50tcpg236-1 --connection-database-output /opt/sta/xc7a50t_conn.db
+
+# ── runtime ──
+FROM ${BASE}
+COPY --from=jre /opt/java/openjdk /opt/sta/jre
+COPY --from=py /opt/sta/venv /opt/sta/venv
+COPY --from=py /opt/sta/src /opt/sta/src
+COPY --from=py /opt/sta/xc7a50t_conn.db /opt/sta/xc7a50t_conn.db
+COPY --from=py /opt/sta/prewarm /opt/sta/prewarm
+COPY --from=src /out/rapidwright.jar /out/gson.jar /opt/sta/
+COPY --from=src /opt/sta/src/fasm2bels/third_party/fpga-interchange-schema/interchange /opt/sta/schema/interchange
+COPY --from=src /opt/sta/src/fasm2bels/third_party/capnproto-java/compiler/src/main/schema /opt/sta/schema/capnp
+COPY --from=bitread /out/bitread /opt/sta/bin/bitread
+COPY bit2fasm identity.py /opt/sta/bin/
+# prjxray-db is the base's tree (381966a7, the commit both nextpnr builds use); the copy
+# carries no .git, so identity.json also records its content hash
+RUN ln -s /usr/share/nextpnr-xilinx/external/prjxray-db /opt/sta/prjxray-db && \
+    /opt/sta/bin/bit2fasm --help >/dev/null && \
+    python3 /opt/sta/bin/identity.py > /opt/sta/identity.json && cat /opt/sta/identity.json
+ENV PATH=/opt/sta/venv/bin:/opt/sta/jre/bin:${PATH}
+ENV JAVA_HOME=/opt/sta/jre
+# RapidWright keeps its data under $HOME/.local/share/RapidWright: one fixed HOME for any
+# uid, filled now (bundled data unpacked, the xc7a50t device db fetched and pinned).
+ENV HOME=/opt/sta/home
+RUN mkdir -p /opt/sta/home && \
+    java -cp /opt/sta/rapidwright.jar:/opt/sta/prewarm Prewarm && \
+    echo "544ce4448cf386d7755d8af0b71aff4bdfc6bc10a4e6a5162371f0f4e22ae583  /opt/sta/home/.local/share/RapidWright/data/devices/artix7/xc7a50t_db.dat" | sha256sum -c && \
+    chmod -R a+rX /opt/sta/home
+WORKDIR /work
+ENTRYPOINT ["python", "-m", "fasm2bels"]

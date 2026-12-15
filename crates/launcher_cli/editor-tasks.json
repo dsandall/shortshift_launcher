@@ -1,0 +1,46 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "shortshift: build",
+      "type": "shell",
+      "command": "shortshift build",
+      "problemMatcher": [],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "shortshift: sim",
+      "type": "shell",
+      "command": "shortshift sim",
+      "problemMatcher": [
+        {
+          "owner": "shortshift",
+          "fileLocation": [
+            "relative",
+            "${workspaceFolder}"
+          ],
+          "pattern": {
+            "regexp": "^(.*\\.s?vh?):(\\d+):\\s+(?:(error|warning):\\s+)?(.*)$",
+            "file": 1,
+            "line": 2,
+            "severity": 3,
+            "message": 4
+          }
+        }
+      ],
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      }
+    },
+    {
+      "label": "shortshift: flash",
+      "type": "shell",
+      "command": "shortshift flash",
+      "problemMatcher": []
+    }
+  ]
+}

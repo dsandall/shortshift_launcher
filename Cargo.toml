@@ -1,0 +1,8 @@
+[workspace]
+members = ["crates/launcher_cli", "crates/windows_exe", "crates/svelab", "crates/shortshift-contract"]
+default-members = ["crates/launcher_cli"]
+resolver = "3"
+
+# Installed toolchains live under modules/<name> (`shortshift install`). The opensstore
+# toolchain is its own repo and cargo workspace, so keep cargo from claiming it.
+exclude = ["modules/opensstore"]

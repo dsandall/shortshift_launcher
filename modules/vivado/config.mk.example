@@ -1,0 +1,3 @@
+# Copy this file to config.mk and set VIVADO_BIN to your vivado binary.
+# config.mk is gitignored.
+VIVADO_BIN = /path/to/Xilinx/2025.2/Vivado/bin/vivado

@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 210" width="620" height="210" font-family="Noto Sans, DejaVu Sans, sans-serif">
+  <defs><g id="sw"><rect x="-8" y="0" width="16" height="30" rx="3" fill="#ffffff" stroke="#9aa1ad"/><rect x="-5" y="3" width="10" height="11" rx="2" fill="#4b5563"/></g></defs>
+  <rect x="0" y="0" width="620" height="210" rx="12" fill="#f6f8fa"/>
+  <text x="20" y="28" font-size="15" font-weight="700" fill="#1d2128">Basys3: the adder's switches and LEDs</text>
+  <!-- LEDs LD4..LD0 (LD4 = carry) -->
+  <g font-size="12" text-anchor="middle" fill="#1d2128">
+    <circle cx="350" cy="70" r="9" fill="#2f9e44"/><text x="350" y="96">LD4</text>
+    <circle cx="400" cy="70" r="9" fill="#2f9e44"/><text x="400" y="96">LD3</text>
+    <circle cx="450" cy="70" r="9" fill="#2f9e44"/><text x="450" y="96">LD2</text>
+    <circle cx="500" cy="70" r="9" fill="#2f9e44"/><text x="500" y="96">LD1</text>
+    <circle cx="550" cy="70" r="9" fill="#2f9e44"/><text x="550" y="96">LD0</text>
+  </g>
+  <g font-size="12" text-anchor="middle" fill="#6b7280">
+    <text x="350" y="50">carry</text>
+    <path d="M385 52 h180" stroke="#6b7280" fill="none"/><text x="475" y="46">sum = A + B</text>
+  </g>
+  <!-- switches SW7..SW0 -->
+  <g font-size="12" text-anchor="middle" fill="#1d2128">
+    <use href="#sw" x="200" y="125"/><text x="200" y="172">SW7</text>
+    <use href="#sw" x="250" y="125"/><text x="250" y="172">SW6</text>
+    <use href="#sw" x="300" y="125"/><text x="300" y="172">SW5</text>
+    <use href="#sw" x="350" y="125"/><text x="350" y="172">SW4</text>
+    <use href="#sw" x="400" y="125"/><text x="400" y="172">SW3</text>
+    <use href="#sw" x="450" y="125"/><text x="450" y="172">SW2</text>
+    <use href="#sw" x="500" y="125"/><text x="500" y="172">SW1</text>
+    <use href="#sw" x="550" y="125"/><text x="550" y="172">SW0</text>
+  </g>
+  <g font-size="13" text-anchor="middle" fill="#1d2128" font-weight="700">
+    <path d="M190 186 v6 h170 v-6" stroke="#e8590c" stroke-width="2" fill="none"/><text x="275" y="206" fill="#e8590c">B (SW7–SW4)</text>
+    <path d="M390 186 v6 h170 v-6" stroke="#1c7ed6" stroke-width="2" fill="none"/><text x="475" y="206" fill="#1c7ed6">A (SW3–SW0)</text>
+  </g>
+  <text x="20" y="150" font-size="12" fill="#6b7280">up = 1</text>
+</svg>

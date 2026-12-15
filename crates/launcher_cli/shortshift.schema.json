@@ -1,0 +1,78 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://shortshift.doubularity.dev/schema.json",
+  "title": "shortshift.toml",
+  "description": "A shortshift project: what the design is ([design]) and how to simulate it ([sim]).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["design"],
+  "properties": {
+    "design": {
+      "description": "The design shortshift builds.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["top"],
+      "properties": {
+        "top": { "description": "The top module's name.", "type": "string" },
+        "sources": {
+          "description": "The design's HDL files (.v, .sv), relative to this file.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "data": {
+          "description": "Other files the design reads, such as firmware .mem files.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "xdc": { "description": "The constraints file (pins, clocks), such as basys3.xdc.", "type": "string" },
+        "part": { "description": "The FPGA part; default xc7a50tcpg236-1 (Basys3).", "type": "string" },
+        "plan": { "description": "A split-flow plan (advanced).", "type": "string" },
+        "prepare": { "description": "A script that generates the design's sources before a build (advanced).", "type": "string" }
+      }
+    },
+    "sim": {
+      "description": "The testbench `shortshift sim` runs.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["top"],
+      "properties": {
+        "top": { "description": "The testbench module's name.", "type": "string" },
+        "sources": {
+          "description": "The testbench files; the design's sources are added.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "tool": { "description": "The simulator; default iverilog.", "enum": ["iverilog", "verilator"] },
+        "flags": {
+          "description": "Extra simulator flags, such as -DFAST.",
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "yosys": {
+      "description": "Options for Yosys, the synthesis tool.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "flags": { "description": "Extra synth_xilinx flags, such as -nodsp.", "type": "string" }
+      }
+    },
+    "params": {
+      "description": "Settings the prepare script reads (advanced).",
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["default"],
+        "properties": {
+          "default": { "type": "string" },
+          "choices": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "toolchain": { "description": "Old block, ignored: choose a toolchain with --toolchain.", "deprecated": true },
+    "build": { "description": "Old block, ignored.", "deprecated": true },
+    "profile": { "description": "Old block, ignored.", "deprecated": true }
+  }
+}

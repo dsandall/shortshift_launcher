@@ -1,0 +1,17 @@
+#!/bin/sh
+# `code` in the shortshift WSL system: Windows' VS Code, opened on this Linux system through
+# its WSL extension. The system keeps Windows' PATH out (appendWindowsPath=false), so VS
+# Code's `bin` folder comes from setup's record, else from where its installers put it.
+rec=$(cat /etc/shortshift/vscode-bin 2>/dev/null)
+if [ -n "$rec" ] && bin=$(wslpath -u "$rec" 2>/dev/null) && [ -x "$bin/code" ]; then
+    exec "$bin/code" "$@"
+fi
+for code in /mnt/c/Users/*/AppData/Local/Programs/"Microsoft VS Code"/bin/code \
+            /mnt/c/"Program Files"/"Microsoft VS Code"/bin/code; do
+    [ -x "$code" ] && exec "$code" "$@"
+done
+# no VS Code: VSCodium, when setup installed that instead
+[ -x /usr/local/bin/codium ] && [ -s /etc/shortshift/codium-bin ] && exec /usr/local/bin/codium "$@"
+echo "code: VS Code is not installed on Windows. Install it from https://code.visualstudio.com," >&2
+echo "or open this folder from VS Code with \"WSL: Open Folder\"." >&2
+exit 127

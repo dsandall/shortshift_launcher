@@ -1,0 +1,7 @@
+# winget manifest (version). Submit this directory to microsoft/winget-pkgs once a public
+# release exists; packaging/winget_manifest.sh fills the URL and hash from the release.
+PackageIdentifier: dsandall.shortshift
+PackageVersion: 0.2.0
+DefaultLocale: en-US
+ManifestType: version
+ManifestVersion: 1.6.0

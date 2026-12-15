@@ -1,0 +1,11 @@
+[package]
+name = "svelab"
+version = "0.1.0"
+edition = "2021"
+description = "sv-elab semantic HDL fingerprinting (slang via the SVELAB docker image) — shared by the shortshift vault and (eventually) sstore"
+
+[dependencies]
+# serde_json's default Map is BTreeMap (sorted keys) — canonical JSON relies on that, so DO
+# NOT enable its `preserve_order` feature (it would reorder the digest bytes).
+serde_json = "1"
+sha2 = "0.10"

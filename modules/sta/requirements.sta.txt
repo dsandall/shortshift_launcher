@@ -1,0 +1,23 @@
+# fasm2bels' Python deps for shortshift-sta (Python 3.13). Pinned to what the last-good
+# oracle image ran (Python 3.8) where that version exists for 3.13 (its fasm "0.0.2.post100"
+# is fasm master ffafe821, the base's pin); numpy, pycapnp and python-sat move
+# to 3.13-capable releases (pinned to what the first shortshift-sta build resolved).
+Arpeggio==2.0.3
+fasm @ git+https://github.com/chipsalliance/fasm.git@ffafe821bae68637fe46e36bcfd2a01b97cdf6f2
+intervaltree==3.2.1
+lxml==6.1.1
+numpy==2.5.5
+parameterized==0.9.0
+progressbar2==4.5.0
+pycapnp==2.2.4
+pyjson5==2.0.1
+python-sat==1.9.dev25
+python-utils==3.8.2
+PyYAML==6.0.3
+setuptools==84.2.1
+setuptools-scm<8
+simplejson==4.1.1
+six==1.17.0
+sortedcontainers==2.4.0
+textX==4.3.0
+wheel==0.48.0

@@ -1,0 +1,5 @@
+#!/bin/sh
+# prjxray bit2fasm from the checkout fasm2bels pins (ae546d6b), with the bitread built from
+# that same commit. sta_fidelity.sh runs it on both bitstreams with one db.
+exec /opt/sta/venv/bin/python /opt/sta/src/fasm2bels/third_party/prjxray/utils/bit2fasm.py \
+  --bitread /opt/sta/bin/bitread "$@"

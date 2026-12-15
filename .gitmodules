@@ -1,0 +1,4 @@
+[submodule "modules/openxc7"]
+	path = modules/openxc7
+	url = https://github.com/dsandall/openxc7_install.git
+	branch = feat/shortshift-base

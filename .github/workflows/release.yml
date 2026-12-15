@@ -1,0 +1,186 @@
+# Launcher binaries for the releases page. Push a tag `vX.Y.Z` to publish.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      images:
+        description: "Also build the toolchain images and save them as tarballs (image-tarballs job)"
+        type: boolean
+        default: false
+      upload:
+        description: "Upload the tarballs to the `images` release (needs images)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, target: x86_64-unknown-linux-musl, musl: true }
+          - { os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, musl: true }
+          - { os: macos-14, target: aarch64-apple-darwin }
+          - { os: macos-13, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true   # build.rs embeds modules/openxc7's make layer
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: matrix.musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test --manifest-path crates/launcher_cli/Cargo.toml
+        if: ${{ !matrix.musl }}
+      - run: cargo build --release --locked --manifest-path crates/launcher_cli/Cargo.toml --target ${{ matrix.target }}
+      - name: package
+        run: |
+          # stable asset names, so install.sh can use releases/latest/download/
+          name=shortshift-${{ matrix.target }}
+          mkdir "$name"
+          cp target/${{ matrix.target }}/release/shortshift "$name/"
+          cp LICENSE THIRD_PARTY.md README.md "$name/"
+          echo "${{ github.ref_name }}" > "$name/VERSION"
+          tar czf "$name.tar.gz" "$name"
+          shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: shortshift-*.tar.gz*
+
+  # shortshift.exe: the Windows front end (double-click setup of WSL2 + Docker +
+  # shortshift, then a forwarder). It embeds the linux-musl launcher it copies into WSL.
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: x86_64-unknown-linux-musl
+      - shell: bash
+        run: |
+          tar xzf shortshift-x86_64-unknown-linux-musl.tar.gz
+          echo "SHORTSHIFT_EMBED_LINUX=$PWD/shortshift-x86_64-unknown-linux-musl/shortshift" >> "$GITHUB_ENV"
+      - run: cargo test -p shortshift-windows
+      - run: cargo build --release --locked -p shortshift-windows
+      - shell: bash
+        run: |
+          cp target/release/shortshift.exe shortshift-windows-x86_64.exe
+          sha256sum shortshift-windows-x86_64.exe > shortshift-windows-x86_64.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: shortshift-windows-x86_64.exe*
+
+  # the dedicated WSL distribution shortshift.exe imports (images/wsl/Dockerfile)
+  wsl-rootfs:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          docker build -t shortshift-wsl images/wsl
+          cid=$(docker create shortshift-wsl)
+          docker export "$cid" | gzip -9 > shortshift-wsl-x86_64.tar.gz
+          docker rm "$cid"
+          sha256sum shortshift-wsl-x86_64.tar.gz > shortshift-wsl-x86_64.tar.gz.sha256
+          ls -l shortshift-wsl-x86_64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wsl-rootfs
+          path: shortshift-wsl-x86_64.tar.gz*
+
+  # Toolchain images as release tarballs: build
+  # each image from its pin, save it with scripts/image_tarballs.py, and hand back the
+  # tarballs plus modules/images.toml with their [<pin>.tarball.<arch>] entries. Commit the
+  # pins; the files go to the `images` release (asset names carry their sha, so nothing is
+  # replaced). The xc7k480t chipdb (~15 GB to generate) is built off GitHub's runners.
+  image-tarballs:
+    if: github.event_name == 'workflow_dispatch' && inputs.images
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, arch: amd64 }
+          - { os: ubuntu-24.04-arm, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 360
+    permissions:
+      contents: write
+    env:
+      SHORTSHIFT_HOME: ${{ github.workspace }}   # checkout mode: the build contexts are here
+      CHIPDB: hb-480f879393da-db6ce4c9-xc7a50t
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y zstd
+      - name: build the images from their pins
+        run: |
+          set -euo pipefail
+          docker info --format '{{.Driver}} {{json .DriverStatus}}'
+          cargo build --locked --manifest-path crates/launcher_cli/Cargo.toml
+          ss=target/debug/shortshift
+          $ss install openxc7 --build-image             # base first, then openxc7
+          $ss install opensstore --build-image          # optional split-flow toolchain
+          $ss chipdb install xc7a50tcpg236-1            # generated from the openxc7 image
+          ref=$(python3 -c 'import tomllib; print(tomllib.load(open("modules/images.toml","rb"))["chipdb-'"$CHIPDB"'"]["ref"])')
+          docker tag "shortshift-chipdb:$CHIPDB" "$ref"
+      - name: save them as tarballs
+        run: |
+          python3 scripts/image_tarballs.py --out image-tarballs --write \
+            base openxc7 opensstore-himbaechel "chipdb-$CHIPDB"
+          cp modules/images.toml "image-tarballs/images.toml.${{ matrix.arch }}"
+          ls -l image-tarballs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: image-tarballs-${{ matrix.arch }}
+          path: image-tarballs/
+      - if: inputs.upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view images >/dev/null 2>&1 || \
+            gh release create images --title "Toolchain image tarballs" --notes "docker save tarballs the launcher installs"
+          gh release upload images image-tarballs/*.tar.zst
+
+  publish:
+    needs: [build, windows, wsl-rootfs]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      # what `shortshift update` reads
+      - run: |
+          v="${GITHUB_REF_NAME#v}"
+          grep -qx "version = \"$v\"" crates/launcher_cli/Cargo.toml || { echo "tag $GITHUB_REF_NAME is not the Cargo version"; exit 1; }
+          echo "$v" > VERSION
+          cp modules/images.toml images.toml
+          cp shortshift-windows-x86_64.exe shortshift.exe
+          sha256sum shortshift.exe > shortshift.exe.sha256
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            shortshift-*.tar.gz*
+            shortshift-windows-x86_64.exe*
+            shortshift.exe*
+            shortshift-wsl-x86_64.tar.gz*
+            packaging/install.sh
+            packaging/install.ps1
+            VERSION
+            images.toml

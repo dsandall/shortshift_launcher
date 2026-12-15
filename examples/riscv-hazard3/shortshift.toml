@@ -1,0 +1,48 @@
+#:schema https://shortshift.doubularity.dev/schema.json
+# Build and simulation settings for the Hazard3 CPU example.
+[design]
+top = "HAZARD3_Wrapper_Programmable"
+sources = [
+  "BCD.sv",
+  "CathodeDriver.sv",
+  "HAZARD3_MCU.sv",
+  "HAZARD3_Wrapper.sv",
+  "SevSegDisp.sv",
+  "debounce_one_shot.sv",
+  "hazard3_alu.v",
+  "hazard3_branchcmp.v",
+  "hazard3_core.v",
+  "hazard3_cpu_1port.v",
+  "hazard3_csr.v",
+  "hazard3_decode.v",
+  "hazard3_frontend.v",
+  "hazard3_instr_decompress.v",
+  "hazard3_irq_ctrl.v",
+  "hazard3_mul_fast.v",
+  "hazard3_muldiv_seq.v",
+  "hazard3_onehot_encode.v",
+  "hazard3_onehot_priority.v",
+  "hazard3_onehot_priority_dynamic.v",
+  "hazard3_pmp.v",
+  "hazard3_power_ctrl.v",
+  "hazard3_priority_encode.v",
+  "hazard3_regfile_1w2r.v",
+  "hazard3_shift_barrel.v",
+  "hazard3_triggers.v",
+  "programmer.sv",
+  "uart_rx.sv",
+  "uart_rx_word.sv",
+  "uart_tx.sv",
+  "uart_tx_word.sv",
+]
+xdc = "basys3.xdc"
+data = ["firmware/test_main.mem"]
+
+[yosys]
+# Do not map arithmetic to DSP blocks.
+flags = "-nodsp"
+
+[sim]
+top = "tb_hazard3"
+sources = ["sim/tb_hazard3.sv"]
+tool = "verilator"

@@ -1,0 +1,29 @@
+[package]
+name = "shortshift-windows"
+version = "0.1.6"
+edition = "2024"
+rust-version = "1.97"
+description = "Windows front end for shortshift: double-clicked, an installer window that sets up WSL2 + Docker + shortshift; from a terminal, a forwarder into WSL"
+
+[[bin]]
+name = "shortshift"
+path = "src/main.rs"
+
+# setup checks its downloads against their pinned SHA-256
+[dependencies]
+serde_json = "1"
+svelab = { path = "../svelab" }
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+# The installer window: egui/eframe (pure Rust). Windows renders through wgpu (DirectX,
+# with WARP software fallback in VMs and remote sessions); elsewhere through OpenGL (glow).
+[target.'cfg(windows)'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu"] }
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[target.'cfg(not(windows))'.dependencies]
+eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
+
+# the exe icon and manifest as a Windows resource (MSVC builds; GNU builds use windres)
+[build-dependencies]
+embed-resource = "3"

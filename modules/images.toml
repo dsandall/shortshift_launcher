@@ -1,0 +1,155 @@
+# Prebuilt toolchain images. `shortshift install <toolchain>` loads the pin's tarball for
+# docker's architecture, `[<pin>.tarball.<arch>]` (from <home>/image-cache, e.g. ~/.shortshift/image-cache, else
+# downloaded from the `images` release), which tags it `ref`; without one it pulls
+# `ref@digest` when `digest` is set. `--build-image` instead builds `context` locally (a long
+# compile) and tags it `ref`. With neither a tarball nor a digest, only --build-image works.
+# scripts/image_tarballs.py writes the tarball entries.
+
+# Shared layers of the toolchain images (images/base/Dockerfile). Pulled implicitly with
+# any toolchain image; `--build-image` builds it first when it is not present locally.
+[base]
+ref = "ghcr.io/dsandall/shortshift-base:5"
+digest = ""
+context = "images/base"
+
+[base.tarball.amd64]
+file = "shortshift-base-5-amd64-fc8d98398371.tar.zst"
+size = 248522897
+sha256 = "fc8d9839837124195700e7a9f174aaaee7ab67ac4f415523c857ae4831432afb"
+image_id = "sha256:67fb71fb92f09e5c470a750a78125b3cd6ecf097d6ba9434625cf132d9ead53e"
+manifest = "sha256:41390fa8d3b85f98b816a290eaf5797520ed69d9cbadf5d020d59d563242d1ba"
+
+# openxc7: openXC7/nextpnr himbaechel, built from the openxc7 integration.lock
+# (sha256 45eef089) + hb-patches; its chipdbs are the hb-480f879393da-db6ce4c9 family. The
+# tag names the lock: integrate.sh commits carry build-time dates, so the head SHA varies
+# between builds while the source tree does not. `-b4`: built on shortshift-base:4, with
+# only the artix7 + kintex7 prjxray-db.
+[openxc7]
+ref = "ghcr.io/dsandall/shortshift-openxc7:hb-lock45eef089-b5"
+digest = ""
+context = "modules/openxc7"
+
+[openxc7.tarball.amd64]
+file = "shortshift-openxc7-hb-lock45eef089-b5-amd64-327a0dc7cc1c.tar.zst"
+size = 75738408
+sha256 = "327a0dc7cc1c2660a5058230bf75ab9bc865907532bf7306bb2090d9536718f9"
+image_id = "sha256:55228c51bee6d0cb9baad1b83a0f2bc7fd9e159b4eee7dbc495016dfb709db9e"
+manifest = "sha256:8bb1457add91960c5e170472e0f59f3a6343123bfcb3f1c8799ddf4d1bc32d20"
+layers_from = "base"
+
+# Add-on: the legacy openxc7 engine (nextpnr-xilinx f681eb3a) that `--flow legacy` runs,
+# kept while the himbaechel default is compared against it.
+[openxc7-legacy]
+ref = "ghcr.io/dsandall/shortshift-openxc7:legacy-f681eb3a-b5"
+digest = ""
+context = "modules/openxc7"
+dockerfile = "Dockerfile.legacy"
+
+[openxc7-legacy.tarball.amd64]
+file = "shortshift-openxc7-legacy-f681eb3a-b5-amd64-127eac06a443.tar.zst"
+size = 40723055
+sha256 = "127eac06a4432fe8ebc502237bb313270e9f21495b099db72bd29343d8450b9b"
+image_id = "sha256:0463420ecf2c87c10a178dca9398c6fc3298749e5d5a4d51505c644d2a5c6398"
+manifest = "sha256:df7c6fb76ac9055c655b1ff0293284fdb9911f2790d4fdbaaa3ad92c98e62540"
+layers_from = "base"
+
+[opensstore]
+# the legacy engine (the opensstore fork of nextpnr-xilinx; `--engine legacy`), built from
+# the same opensstore commit as the himbaechel pin below so both answer the launcher's
+# `sstore vault` adapter protocol
+ref = "ghcr.io/dsandall/opensstore:legacy-d6f2be5"
+digest = ""
+# pinned to the commit the image is built from (not a branch), with the provenance the
+# image records; the git context has no .git to describe itself
+context = "https://github.com/dsandall/opensstore.git#d6f2be5b0381183767728551ae444b91bf911a8f"
+# the engine depends on this repo's crates; the build takes them from the home, not GitHub
+arg_images = { SHORTSHIFT_CRATES = "crates" }
+build_args = { OPENSSTORE_REV = "d6f2be5b0381183767728551ae444b91bf911a8f", NEXTPNR_VERSION = "0.8.2-142-g628d5c7a" }
+
+# opensstore on the himbaechel engine (openXC7/nextpnr from the openxc7 recipe above, plus
+# opensstore's patches; its Dockerfile.himbaechel). `shortshift install opensstore --engine
+# himbaechel` installs it as the opensstore toolchain; it reads the himbaechel chipdbs.
+# The default engine: `shortshift install opensstore` installs this pin.
+[opensstore-himbaechel]
+ref = "ghcr.io/dsandall/opensstore:hb-lock45eef089-d6f2be5-b5"
+digest = ""
+context = "https://github.com/dsandall/opensstore.git#d6f2be5b0381183767728551ae444b91bf911a8f"
+dockerfile = "Dockerfile.himbaechel"
+arg_images = { SHORTSHIFT_CRATES = "crates" }
+build_args = { OPENSSTORE_REV = "d6f2be5b0381183767728551ae444b91bf911a8f" }
+
+[opensstore-himbaechel.tarball.amd64]
+file = "opensstore-hb-lock45eef089-d6f2be5-b5-amd64-56628acddcc6.tar.zst"
+size = 58054859
+sha256 = "56628acddcc6d4522da9440f0f04ee8a12d7467363789cd88ec19dec73a089a9"
+image_id = "sha256:09399836e1a64ed438b0ef1a65c8da038f3741b12dc40346f5d3e2c2103f8d69"
+manifest = "sha256:c40c8d22c9722e711bf3021ea8e77addbf088582266d4bac95570101a6fde5c0"
+layers_from = "base"
+
+
+# Add-on: the Vivado STA oracle's container half (fasm2bels + RapidWright 2022.2.1, with
+# their schemas and connection database), built from pinned sources on the base.
+[sta]
+ref = "ghcr.io/dsandall/shortshift-sta:rw2022.2.1-b5"
+digest = ""
+context = "modules/sta"
+dockerfile = "Dockerfile.sta"
+
+[sta.tarball.amd64]
+file = "shortshift-sta-rw2022.2.1-b5-amd64-32adb3439f84.tar.zst"
+size = 279766467
+sha256 = "32adb3439f847243c2c1bc5c0af8054ad41a5948514d964d8070e4219a3c1370"
+image_id = "sha256:9f034e2223025f0f4c62e0064e195cc426adc914ab8ddf89495d59a9d3c2a759"
+manifest = "sha256:48dfb930bf4c5b577c285128b463085d8f8504680d995a98a28d88f440be85d9"
+layers_from = "base"
+
+# Chipdb packages (images/chipdb), one per device: builds fetch them on first use once a
+# digest is set here; until then `shortshift chipdb install <part>` builds one locally.
+[chipdb-xc7a35tcpg236]
+ref = "ghcr.io/dsandall/shortshift-chipdb:xc7a35tcpg236-f681eb3a"
+digest = ""
+context = "images/chipdb"
+build_args = { DEVICE = "xc7a35tcpg236" }
+
+[chipdb-xc7a50tcpg236]
+ref = "ghcr.io/dsandall/shortshift-chipdb:xc7a50tcpg236-f681eb3a"
+digest = ""
+context = "images/chipdb"
+build_args = { DEVICE = "xc7a50tcpg236" }
+
+[chipdb-xc7k480tffg1156]
+ref = "ghcr.io/dsandall/shortshift-chipdb:xc7k480tffg1156-f681eb3a"
+digest = ""
+context = "images/chipdb"
+build_args = { DEVICE = "xc7k480tffg1156" }
+
+# himbaechel chipdb packages (images/chipdb/Dockerfile.himbaechel), one per die, generated from
+# the openxc7 image (build arg GEN_IMAGE). The family names the generator key + prjxray-db
+# pin; the xc7a35t uses the xc7a50t die's.
+[chipdb-hb-480f879393da-db6ce4c9-xc7a50t]
+ref = "ghcr.io/dsandall/shortshift-chipdb:hb-480f879393da-db6ce4c9-xc7a50t"
+digest = ""
+context = "images/chipdb"
+dockerfile = "Dockerfile.himbaechel"
+build_args = { DIE = "xc7a50t", CHIPDB_FAMILY = "hb-480f879393da-db6ce4c9" }
+
+[chipdb-hb-480f879393da-db6ce4c9-xc7a50t.tarball.amd64]
+file = "shortshift-chipdb-hb-480f879393da-db6ce4c9-xc7a50t-amd64-54cbe6090288.tar.zst"
+size = 979446
+sha256 = "54cbe60902880846d66c2162977bd1c6e79e71b95b384d26a9a39c4a164bd220"
+image_id = "sha256:50148111c8b0ab3be8df8d96378ba1dda268f089cb8abfb6a356bb20a69dcf8e"
+manifest = "sha256:cbe409c95162d4a52d558d7f202204985c25c1c675cc76158b44ebf973ef4ed5"
+
+[chipdb-hb-480f879393da-db6ce4c9-xc7k480t]
+ref = "ghcr.io/dsandall/shortshift-chipdb:hb-480f879393da-db6ce4c9-xc7k480t"
+digest = ""
+context = "images/chipdb"
+dockerfile = "Dockerfile.himbaechel"
+build_args = { DIE = "xc7k480t", CHIPDB_FAMILY = "hb-480f879393da-db6ce4c9" }
+
+[chipdb-hb-480f879393da-db6ce4c9-xc7k480t.tarball.amd64]
+file = "shortshift-chipdb-hb-480f879393da-db6ce4c9-xc7k480t-amd64-8c86a5ee732a.tar.zst"
+size = 1374025
+sha256 = "8c86a5ee732a7ffdb93839bc143e81948e13bf7a2fc1cc2d4d3fe668cc5920c5"
+image_id = "sha256:32912b75e938f638ad2b80f3c758cb8fac0c702de97ac0345596c09832f63b5c"
+manifest = "sha256:060f4a4e947e6ca110b278505170c59c2306585e90c0a52346e61389a0b47531"

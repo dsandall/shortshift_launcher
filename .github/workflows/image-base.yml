@@ -1,0 +1,70 @@
+# Publish shortshift-base (images/base/Dockerfile): the layers every toolchain image
+# shares (prjxray tools, python-fasm, prjxray-db, sim/flash tools; chipdbs are separate
+# packages). Build this first; image-openxc7 and opensstore's image workflow build FROM its tag.
+name: image-base
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Image tag (match the ref in modules/images.toml)"
+        required: true
+        default: "2"
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/shortshift-base
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: ubuntu-24.04, platform: linux/amd64, arch: amd64 }
+          - { os: ubuntu-24.04-arm, platform: linux/arm64, arch: arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: push
+        uses: docker/build-push-action@v6
+        with:
+          context: images/base
+          platforms: ${{ matrix.platform }}
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          cache-from: type=gha,scope=base-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=base-${{ matrix.arch }}
+      - run: echo "${{ steps.push.outputs.digest }}" > digest-${{ matrix.arch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: digest-${{ matrix.arch }}
+          path: digest-${{ matrix.arch }}
+
+  merge:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: |
+          docker buildx imagetools create -t "$IMAGE:${{ inputs.tag }}" \
+            $(for f in digest-*; do echo "$IMAGE@$(cat $f)"; done)
+          digest=$(docker buildx imagetools inspect "$IMAGE:${{ inputs.tag }}" --format '{{json .Manifest.Digest}}' | tr -d '"')
+          echo "### $IMAGE:${{ inputs.tag }}" >> "$GITHUB_STEP_SUMMARY"
+          echo "digest = \"$digest\"" >> "$GITHUB_STEP_SUMMARY"
