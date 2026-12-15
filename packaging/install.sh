@@ -113,21 +113,29 @@ esac
 # ---- Docker (Linux): install, start, and let this user use it -----------------------------
 SUDO=""; [ "$(id -u)" -ne 0 ] && SUDO="sudo"
 relogin=""
+# the packages shortshift needs on the host: Docker, and make (the openxc7 build runs make)
+need_pkgs() {
+  p=""
+  command -v docker >/dev/null 2>&1 || p="docker"
+  command -v make >/dev/null 2>&1 || p="${p:+$p }make"
+  echo "$p"
+}
 docker_install_cmd() {
+  pk="$(need_pkgs)"; [ -n "$pk" ] || return
   ids="$(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}")"
   for id in $ids; do
     case "$id" in
-      arch)          echo "$SUDO pacman -S --needed --noconfirm docker"; return ;;
-      debian|ubuntu) echo "$SUDO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y docker.io"; return ;;
-      suse|opensuse) echo "$SUDO zypper install -y docker"; return ;;
+      arch)          echo "$SUDO pacman -S --needed --noconfirm $pk"; return ;;
+      debian|ubuntu) echo "$SUDO env DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=a apt-get install -y $(echo "$pk" | sed 's/docker/docker.io/')"; return ;;
+      suse|opensuse) echo "$SUDO zypper install -y $pk"; return ;;
     esac
   done
 }
 in_docker_group() { id -nG "${USER:-$(id -un)}" 2>/dev/null | tr ' ' '\n' | grep -qx docker; }
 setup_docker() {
   # already working (native, or Docker Desktop's WSL integration): nothing to do
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then return; fi
-  if [ -n "$wsl" ]; then
+  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1 && command -v make >/dev/null 2>&1; then return; fi
+  if [ -n "$wsl" ] && ! command -v docker >/dev/null 2>&1; then
     if [ -d "/mnt/c/Program Files/Docker/Docker" ]; then
       echo
       step "Docker Desktop is installed on Windows, but not shared with this WSL distro"
@@ -142,37 +150,38 @@ setup_docker() {
       return
     fi
   fi
-  if ! command -v docker >/dev/null 2>&1; then
+  if [ -n "$(need_pkgs)" ]; then
+    pk="$(need_pkgs)"
     case " $(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}") " in
       *" fedora "*)
-        warn "shortshift is not tested on Fedora yet, so this installer does not set up Docker here."
-        note "Install Docker Engine (https://docs.docker.com/engine/install/fedora/), then run \`shortshift doctor\`."
+        warn "shortshift is not tested on Fedora yet, so this installer does not install $pk here."
+        note "Install Docker Engine (https://docs.docker.com/engine/install/fedora/) and make, then run \`shortshift doctor\`."
         return ;;
     esac
     cmd="$(docker_install_cmd)"
     if [ -z "$cmd" ]; then
-      warn "Docker is not installed. Install Docker Engine (https://docs.docker.com/engine/install/), then run \`shortshift doctor\`."
+      warn "Not installed: $pk. Install them (Docker Engine: https://docs.docker.com/engine/install/), then run \`shortshift doctor\`."
       return
     fi
     shown="$(echo "$cmd" | sed 's/env [A-Z_=a-z ]*apt-get/apt-get/')"
     if [ "$docker_answer" != yes ]; then
-      warn "skipped: install Docker yourself (\`$shown\`), then run \`shortshift doctor\`"
+      warn "skipped: install $pk yourself (\`$shown\`), then run \`shortshift doctor\`"
       return
     fi
     # sudo asks for the password up front, so the package manager's output can go to a log
     if ! $SUDO true; then
-      warn "sudo failed, so Docker is not installed. An administrator can run \`$shown\`; then run \`shortshift doctor\`."
+      warn "sudo failed, so $pk is not installed. An administrator can run \`$shown\`; then run \`shortshift doctor\`."
       return
     fi
-    note "installing Docker ..."
+    note "installing $pk ..."
     # outside $tmp, which is deleted on exit
     log="${TMPDIR:-/tmp}/shortshift-docker-install.log"
     if ! { case "$cmd" in *apt-get*) $SUDO apt-get update -q ;; esac; $cmd; } >"$log" 2>&1; then
       tail -n 15 "$log"
-      warn "installing Docker failed (above; full log: $log). Fix that, then run this installer again."
+      warn "installing $pk failed (above; full log: $log). Fix that, then run this installer again."
       return
     fi
-    note "Docker installed"
+    note "installed $pk"
   fi
   if command -v systemctl >/dev/null 2>&1 && systemctl cat docker.service >/dev/null 2>&1 \
      && ! systemctl is-active --quiet docker 2>/dev/null; then
@@ -197,12 +206,12 @@ setup_docker() {
 # silent, and only where setup_docker would install Docker.
 docker_answer=""
 docker_question() {
-  if command -v docker >/dev/null 2>&1; then return; fi
-  if [ -n "$wsl" ] && { [ -d "/mnt/c/Program Files/Docker/Docker" ] || [ "$(ps -p 1 -o comm= 2>/dev/null)" != systemd ]; }; then return; fi
+  [ -n "$(need_pkgs)" ] || return
+  if [ -n "$wsl" ] && ! command -v docker >/dev/null 2>&1 && { [ -d "/mnt/c/Program Files/Docker/Docker" ] || [ "$(ps -p 1 -o comm= 2>/dev/null)" != systemd ]; }; then return; fi
   case " $(. /etc/os-release 2>/dev/null; echo "${ID:-} ${ID_LIKE:-}") " in *" fedora "*) return ;; esac
   cmd="$(docker_install_cmd)"; [ -n "$cmd" ] || return
   shown="$(echo "$cmd" | sed 's/env [A-Z_=a-z ]*apt-get/apt-get/')"
-  step "shortshift runs its toolchains in Docker, which is not installed yet"
+  step "shortshift needs $(need_pkgs | sed 's/ / and /'), which is not installed yet"
   if ask "Install it with \`$shown\`?"; then docker_answer=yes; else docker_answer=no; fi
 }
 wsl=""; wsl_desktop=""

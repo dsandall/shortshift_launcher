@@ -343,9 +343,7 @@ def index():
 <h2 class="tag">Build FPGA designs with one command</h2>
 <ul class="facts">
 <li>A project is its <code>shortshift.toml</code>, HDL and constraints file.</li>
-<li>Editor tasks for every project: <kbd>Ctrl+Shift+B</kbd> builds, <em>shortshift: sim</em> simulates, <em>shortshift: flash</em> programs the board.</li>
 <li>Every build is recorded in the project's build history.</li>
-<li>Runs on Linux and Windows (through WSL2); macOS later.</li>
 <li>Builds also run with Vivado or opensstore (split flow); simulations also with Verilator.</li>
 </ul>
 {demos()}
