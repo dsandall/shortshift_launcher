@@ -9,8 +9,6 @@ shortshift installs FPGA toolchains, versions your bitstreams, and simulates or 
 your FPGA. The installer gets you set up with shortshift in the terminal, a code editor,
 and a waveform viewer. Xilinx 7-series (Basys3); Linux and Windows (through WSL2).
 
-> **Status: pre-release.**
-
 ## Install
 
 Linux:
