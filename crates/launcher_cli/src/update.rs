@@ -392,9 +392,21 @@ pub fn run(home: &ShortshiftHome, o: &Options) -> Result<(), String> {
         return Ok(());
     }
     if managed_by_windows() {
-        return Err("this Linux system's shortshift belongs to shortshift.exe: run `shortshift update` \
-                    in a Windows terminal (PowerShell), which updates both"
-            .into());
+        // shortshift.exe carries this launcher and updates both: run its update (it replaces
+        // this file by rename, so the running copy is safe)
+        let Some(exe) = crate::flash::windows_exe(Path::new(crate::flash::WINDOWS_EXE_RECORD)) else {
+            return Err("this Linux system's shortshift belongs to shortshift.exe: run `shortshift update` \
+                        in a Windows terminal (PowerShell), which updates both"
+                .into());
+        };
+        println!("updating through Windows (shortshift.exe updates this Linux system's shortshift too)");
+        let mut c = Command::new(&exe);
+        c.arg("update").args(["--version", &want.to_string()]);
+        if o.yes {
+            c.arg("--yes");
+        }
+        let st = c.status().map_err(|e| format!("cannot run {}: {e}", exe.display()))?;
+        return if st.success() { Ok(()) } else { Err(format!("shortshift.exe update failed ({st}); the reason is above")) };
     }
     let target = release::target().ok_or("there is no release launcher for this machine; build it from source")?;
     let exe = release::current_exe()?;

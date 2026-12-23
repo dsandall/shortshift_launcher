@@ -1,6 +1,6 @@
 [package]
 name = "shortshift-windows"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 rust-version = "1.97"
 description = "Windows front end for shortshift: double-clicked, an installer window that sets up WSL2 + Docker + shortshift; from a terminal, a forwarder into WSL"
@@ -19,7 +19,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # with WARP software fallback in VMs and remote sessions); elsewhere through OpenGL (glow).
 [target.'cfg(windows)'.dependencies]
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "wgpu"] }
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Console"] }
 
 [target.'cfg(not(windows))'.dependencies]
 eframe = { version = "0.37", default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }

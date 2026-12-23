@@ -279,6 +279,10 @@ enum Cmd {
         #[arg(value_parser = ["slang"])]
         server: String,
     },
+    /// The Linux end of shortshift.exe's USB tunnel (root, in the shortshift WSL system;
+    /// stdin and stdout carry the usbip connection).
+    #[command(hide = true)]
+    UsbipRelay { busid: String },
     /// Load the bitstream onto the board over USB
     ///
     /// Loads the newest bitstream in the project (or --bit) over JTAG with openFPGALoader.
@@ -482,6 +486,10 @@ fn run() -> Result<(), String> {
     // parsed first: `--version` and `--help` exit here without touching the home (update
     // asks a downloaded launcher for its version before installing it)
     let cli = Cli::parse();
+    // runs as root through wsl.exe: no shortshift home is needed or made for it
+    if let Some(Cmd::UsbipRelay { busid }) = &cli.command {
+        std::process::exit(shortshift::usbip_relay::run(busid)?);
+    }
     if let Some(Cmd::Completions { shell }) = &cli.command {
         completions(*shell, &mut std::io::stdout());
         return Ok(());
@@ -495,7 +503,7 @@ fn run() -> Result<(), String> {
         return Ok(());
     };
     match command {
-        Cmd::Completions { .. } => unreachable!("handled before opening the home"),
+        Cmd::Completions { .. } | Cmd::UsbipRelay { .. } => unreachable!("handled before opening the home"),
         Cmd::OptionsSchema => {
             println!(
                 "{}",

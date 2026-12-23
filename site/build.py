@@ -527,7 +527,7 @@ def basys3_svg():
 </svg>"""
 
 DEMO_FILES = {
-    "Build": (None, [("build/openxc7/rca_top.bit", "bitstream: what shortshift flash loads"),
+    "Build": (None, [("build/openxc7/rca_top.bit", "openxc7's bitstream"),
                      ("build/vivado/OTTER_Wrapper_Programmable.bit", "the Vivado build's bitstream")], None),
     "Simulate": (None, ("build/rca.vcd", "waveform: open it in Surfer (above) or in the editor with Vaporview"), ("img/rca-surfer.png", "build/rca.vcd open in Surfer: sw, a, b, sum and cout around the carry at 1280 ns")),
     "Flash": (("build/openxc7/rca_top.bit", "from shortshift build"), ("Basys3", "the board runs the design"), "board"),

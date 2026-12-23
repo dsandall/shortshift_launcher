@@ -179,7 +179,7 @@ pub fn windows_to_wsl_path(p: &str) -> Option<PathBuf> {
 }
 
 /// The Windows shortshift.exe that set up this WSL system, from `record` (setup writes it).
-fn windows_exe(record: &Path) -> Option<PathBuf> {
+pub fn windows_exe(record: &Path) -> Option<PathBuf> {
     let text = fs::read_to_string(record).ok()?;
     let win = text.trim();
     // wslpath knows the configured mount root; /mnt is the default
@@ -209,10 +209,35 @@ pub fn attach_plan(platform: &str, programmer_visible: bool, exe: Option<PathBuf
     }
 }
 
+/// The bitstream a Windows programmer (Digilent Adept, Vivado Hardware Manager) should
+/// load when the board cannot reach Linux: the stream as flash would send it (a same-die
+/// patched copy is written beside the original, `<name>.idcode-<board>.bit`), by its
+/// Windows path.
+fn for_windows_tools(bit: &Path, adapted: Option<&[u8]>, target: &Target) -> String {
+    let file = match (adapted, target) {
+        (Some(bytes), Target::Board(b)) => {
+            let stem = bit.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+            let copy = bit.with_file_name(format!("{stem}.idcode-{b}.bit"));
+            if fs::write(&copy, bytes).is_ok() { copy } else { bit.to_path_buf() }
+        }
+        _ => bit.to_path_buf(),
+    };
+    Command::new("wslpath")
+        .arg("-w")
+        .arg(&file)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| file.display().to_string())
+}
+
 /// In the shortshift WSL system: have Windows attach the board (usbipd-win) when it is not
-/// here yet. A Basys3 that cannot be attached stops the flash with the exe's reason; for
-/// other targets (another cable, attached by hand) openFPGALoader still gets its try.
-fn attach_from_windows(target: &Target) -> Result<(), String> {
+/// here yet. A Basys3 that cannot be attached stops the flash with the exe's reason and the
+/// bitstream to load from Windows instead; for other targets (another cable, attached by
+/// hand) openFPGALoader still gets its try.
+fn attach_from_windows(target: &Target, bit: &Path, adapted: Option<&[u8]>) -> Result<(), String> {
     let platform = crate::doctor::platform();
     if platform != "wsl" {
         return Ok(());
@@ -226,11 +251,12 @@ fn attach_from_windows(target: &Target) -> Result<(), String> {
     let known_board = matches!(target, Target::Board(b) if table().boards.contains_key(b));
     match (ok, known_board) {
         (true, _) => Ok(()),
-        (false, true) => Err(
-            "the board is not attached to the shortshift Linux system (the reason is above); \
-             fix that, then run `shortshift flash` again"
-                .into(),
-        ),
+        (false, true) => Err(format!(
+            "the board is not attached to the shortshift Linux system (the reason is above).\n\
+             To program it from Windows instead, open this bitstream in Digilent Adept or \
+             Vivado Hardware Manager:\n  {}",
+            for_windows_tools(bit, adapted, target)
+        )),
         (false, false) => {
             println!("[flash] Windows could not attach the board to Linux; trying openFPGALoader, the board programmer, anyway");
             Ok(())
@@ -342,7 +368,7 @@ pub fn flash(
     fs::write(&flash_path, adapted.as_deref().unwrap_or(&bits))
         .map_err(|e| format!("cannot write {}: {e}", flash_path.display()))?;
     println!("[flash] {} -> {}", bit.display(), target.label());
-    if let Err(e) = attach_from_windows(&target) {
+    if let Err(e) = attach_from_windows(&target, &bit, adapted.as_deref()) {
         let _ = fs::remove_dir_all(&tmp);
         return Err(e);
     }

@@ -1,6 +1,6 @@
 [package]
 name = "shortshift"
-version = "0.1.6"
+version = "0.1.7"
 edition = "2024"
 rust-version = "1.97"
 description = "shortshift toolchain manager (rustup-like); execs toolchains via toolchain.toml"

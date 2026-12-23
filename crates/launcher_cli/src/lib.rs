@@ -48,6 +48,7 @@ pub mod release;
 pub mod uninstall;
 pub mod views;
 pub mod update;
+pub mod usbip_relay;
 pub mod sources;
 pub mod store_cache;
 pub mod toolchain_stubs;

@@ -19,6 +19,7 @@ mod fetch;
 mod gui;
 mod lifecycle;
 mod lsp_relay;
+mod usb_tunnel;
 mod plan;
 mod wsl;
 #[path = "../../launcher_cli/src/vivado_discovery.rs"]
@@ -768,7 +769,7 @@ fn setup() -> Result<bool, String> {
     // so every WSL start waited about a minute and printed "Failed to start the systemd
     // user session". The image has it now; add it to older ones (needs the network; a
     // failure leaves the slow start, not a broken system).
-    if wsl_sh(&distro, true, PAM_SYSTEMD_REPAIR).is_err() {
+    if wsl_sh(&distro, true, DISTRO_REPAIR).is_err() {
         say!("note: cannot add pam_systemd to the Linux system; WSL may take a minute to start");
     }
     // restart the distro so systemd, the default user and the docker group take effect
@@ -1546,7 +1547,7 @@ fn update_apply() -> Result<i32, String> {
     add_self_to_path(&me)?;
     install_launcher(&c.distro)?;
     // the same repair setup makes: older Linux systems start a minute faster with it
-    let _ = wsl_sh(&c.distro, true, PAM_SYSTEMD_REPAIR);
+    let _ = wsl_sh(&c.distro, true, DISTRO_REPAIR);
     println!("shortshift.exe and the Linux system's shortshift are now {}", lifecycle::VERSION);
     forward(&["update".to_string(), "--repin-only".to_string()])
 }
@@ -1856,6 +1857,50 @@ fn usbipd_installed() -> bool {
         .is_ok_and(|o| o.status.success())
 }
 
+/// How long `usbipd attach --wsl` gets before the interop route is tried. A firewall that
+/// drops the connection makes it wait for the TCP timeout rather than fail.
+const ATTACH_WSL_SECS: u64 = 30;
+/// How long the interop route gets to show the board as Attached (the first time it may
+/// install usbip in the Linux system).
+const TUNNEL_SECS: u64 = 120;
+
+/// The board to WSL through `usb-tunnel` (usbipd-win on loopback, the bytes over WSL
+/// interop): start it, then wait until usbipd-win lists the board as Attached.
+fn attach_through_tunnel(usbipd: &str, busid: &str) -> Result<(), String> {
+    if !usb_tunnel::usbipd_answers() {
+        return Err("usbipd-win does not answer on 127.0.0.1:3240; is its service running? \
+                    (`sc query usbipd`; reinstalling usbipd-win starts it)"
+            .into());
+    }
+    let dir = local_dir()?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let log = dir.join("usb-tunnel.log");
+    let mut child = usb_tunnel::start(busid, &log)?;
+    let reason = || {
+        let t = usb_tunnel::tail(&std::fs::read_to_string(&log).unwrap_or_default(), 3);
+        if t.is_empty() { String::new() } else { format!(": {t}") }
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(TUNNEL_SECS);
+    while std::time::Instant::now() < deadline {
+        if let Ok(Some(st)) = child.try_wait() {
+            return Err(format!("the tunnel stopped ({st}){}", reason()));
+        }
+        let attached = Command::new(usbipd)
+            .arg("list")
+            .output()
+            .ok()
+            .and_then(|o| wsl::usbipd_find(&String::from_utf8_lossy(&o.stdout), PROGRAMMER))
+            .is_some_and(|(_, state)| state.starts_with("Attached"));
+        if attached {
+            println!("[flash] the board is attached through WSL interop");
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    let _ = child.kill();
+    Err(format!("the board was not attached within {TUNNEL_SECS} seconds{}", reason()))
+}
+
 /// Attach the board's programmer to WSL (bind once, elevated; attach every session).
 fn attach_programmer() -> Result<(), String> {
     let usbipd = usbipd_exe();
@@ -1876,12 +1921,28 @@ fn attach_programmer() -> Result<(), String> {
     }
     let distro = load_config().map_or_else(|| DISTRO.to_string(), |c| c.distro);
     start_distro(&distro);
-    let st = Command::new(&usbipd)
-        .args(["attach", "--wsl", "--busid", &busid])
-        .status()
-        .map_err(|e| e.to_string())?;
-    if !st.success() {
-        return Err(format!("usbipd attach --wsl --busid {busid} failed ({st})"));
+    let mut attach = Command::new(&usbipd);
+    attach.args(["attach", "--wsl", "--busid", &busid]);
+    match usb_tunnel::status_within(attach, ATTACH_WSL_SECS) {
+        Ok(st) if st.success() => {}
+        other => {
+            let why = match other {
+                Ok(st) => format!("failed ({st})"),
+                Err(e) => e,
+            };
+            println!(
+                "[flash] usbipd attach --wsl {why}; trying the route through WSL interop instead \
+                 (it does not use the network, so a firewall cannot block it)"
+            );
+            attach_through_tunnel(&usbipd, &busid).map_err(|e| {
+                format!(
+                    "Windows could not hand the board to the shortshift Linux system.\n  \
+                     usbipd attach --wsl: {why}\n  through WSL interop: {e}\n\
+                     If an organisation manages this computer, ask its IT to allow inbound TCP \
+                     port 3240 for usbipd-win on the \"vEthernet (WSL)\" adapter."
+                )
+            })?;
+        }
     }
     // the board's udev rule (group plugdev) must apply before openFPGALoader opens it
     let _ = wsl_out_within(&["-d", &distro, "-u", "root", "--exec", "udevadm", "settle", "-t", "10"], 20);
@@ -1902,12 +1963,13 @@ fn hide_own_console() {
     }
 }
 
-/// Brings a Linux system from 0.1.0-0.1.3 up to the current image's packages: pam_systemd
-/// (else every WSL start waits a minute for a login session) and git (the examples are
-/// repositories). A no-op once both are there.
-const PAM_SYSTEMD_REPAIR: &str = "{ grep -q pam_systemd /etc/pam.d/common-session && command -v git >/dev/null; } || \
+/// Brings an older Linux system up to the current image's packages: pam_systemd (0.1.0-0.1.3
+/// lack it; every WSL start waited a minute for a login session), git (the examples are
+/// repositories) and usbip (0.1.6 and older; the board's route when a firewall blocks
+/// `usbipd attach --wsl`). A no-op once all are there.
+const DISTRO_REPAIR: &str = "{ grep -q pam_systemd /etc/pam.d/common-session && command -v git >/dev/null && command -v usbip >/dev/null; } || \
      { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-       --no-install-recommends libpam-systemd dbus-user-session git; }";
+       --no-install-recommends libpam-systemd dbus-user-session git usbip; }";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -1969,7 +2031,14 @@ fn main() -> ExitCode {
             println!("shortshift.exe {}", lifecycle::VERSION);
             if load_config().is_some() { forward(&args) } else { Ok(0) }
         }
-        Some("flash") => attach_programmer().and_then(|_| forward(&args)),
+        Some("flash") => attach_programmer()
+            .map_err(|e| {
+                format!(
+                    "{e}\nTo program the board from Windows instead, open the bitstream (under this \
+                     project's build folder) in Digilent Adept or Vivado Hardware Manager."
+                )
+            })
+            .and_then(|_| forward(&args)),
         // hidden: the Linux launcher's `shortshift flash` in the distro calls this
         Some("attach-board") => attach_programmer().map(|()| {
             println!("[flash] the board is attached to the shortshift Linux system");
@@ -1978,6 +2047,10 @@ fn main() -> ExitCode {
         Some("examples") if args.len() == 1 => examples_in_wsl(),
         // hidden: VSCodium's slang extension starts this as its language server
         Some("lsp") => load_config().ok_or_else(|| NOT_SET_UP.to_string()).and_then(|c| lsp_relay::run(&c.distro, &c.user)),
+        // hidden: attach-board starts this detached when `usbipd attach --wsl` fails
+        Some("usb-tunnel") if args.len() == 2 => {
+            load_config().ok_or_else(|| NOT_SET_UP.to_string()).and_then(|c| usb_tunnel::run(&c.distro, &args[1]))
+        }
         Some(_) => forward(&args),
     };
     match r {

@@ -220,8 +220,31 @@ impl Logged for Command {
 pub fn spawn_detached(mut c: Command) {
     let what = c.get_program().to_string_lossy().into_owned();
     hidden(&mut c);
+    keep_std_handles_from_children();
     if let Err(e) = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
         say(&format!("cannot start {what}: {e}"));
+    }
+}
+
+/// Rust spawns with handle inheritance on, so every child (and anything it leaves running)
+/// would also inherit this process's stdout/stderr when they are pipes (`shortshift flash | ...`, a WSL
+/// caller): the pipe then stays open as long as such a child lives, and the reader waits.
+/// Clearing the flag on the originals is safe for later children: `Stdio::inherit`
+/// hands them an inheritable duplicate.
+pub fn keep_std_handles_from_children() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE, SetHandleInformation};
+        use windows_sys::Win32::System::Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE};
+        for id in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
+            // SAFETY: plain Win32 calls on this process's own standard handles
+            unsafe {
+                let h = GetStdHandle(id);
+                if !h.is_null() && h != INVALID_HANDLE_VALUE {
+                    SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+                }
+            }
+        }
     }
 }
 

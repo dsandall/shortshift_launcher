@@ -140,7 +140,10 @@ and `riscv-hazard3` (RISC-V CPUs on the Basys3).
   `VIVADO_BIN`); Linux or WSL only.
 - **Flashing on Windows:** setup installs usbipd-win. `shortshift flash`, in the shortshift
   Linux system or in PowerShell, attaches the board to Linux; the first time, Windows asks
-  for administrator approval.
+  for administrator approval. Where a firewall blocks usbipd-win's connection to WSL (common
+  on computers an organisation manages), flash attaches the board through WSL itself
+  instead; if that fails too, it names the bitstream to load with Digilent Adept or Vivado
+  Hardware Manager.
 - **Windows projects** are fastest inside WSL (`\\wsl$\shortshift\home\<you>`).
 - **Home:** `~/.shortshift` (`SHORTSHIFT_HOME`). Pointing it at a clone of this repo runs
   from that checkout instead (developers).

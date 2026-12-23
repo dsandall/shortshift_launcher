@@ -1,7 +1,8 @@
 # shortshift-wsl — the dedicated WSL distribution shortshift.exe imports on Windows
 # (`wsl --import shortshift …`): Debian trixie-slim with systemd, Docker Engine,
 # openFPGALoader (with kmod + udev, so usbipd can attach a board and its udev rule
-# lets the user open it), make, nano, neovim and a minimal python3 (for the examples' host-side make steps, e.g.
+# lets the user open it; usbip for shortshift.exe's usb-tunnel, the route when a firewall
+# blocks `usbipd attach --wsl`), make, nano, neovim and a minimal python3 (for the examples' host-side make steps, e.g.
 # openxc7.mk's runtime stamp); compilers and the toolchains live in the toolchain images.
 # ~130 MB as a gzipped rootfs. Built as an image, exported to a rootfs tarball by
 # release.yml (`docker export` | gzip). The launcher is copied in by setup (it rides in
@@ -13,7 +14,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd systemd-sysv dbus libpam-systemd dbus-user-session ca-certificates curl \
       docker.io docker-cli containerd iptables \
-      openfpgaloader usbutils kmod udev \
+      openfpgaloader usbutils usbip kmod udev \
       make sudo python3-minimal nano neovim wget git \
     && apt-get clean && rm -rf /var/lib/apt/lists/* /var/cache/apt/* /usr/share/man/* \
     && find /usr/share/doc -type f ! -name copyright -delete  # keep each package's license
@@ -34,4 +35,4 @@ RUN printf 'SHORTSHIFT_WSL=1\n' > /etc/shortshift-wsl
 # setup also writes these files.
 # VS Code's WSL extension downloads its server into the distro with wget.
 COPY code codium /usr/local/bin/
-RUN command -v docker && command -v dockerd && command -v wget && command -v openFPGALoader && command -v python3 && command -v nano && command -v nvim && command -v modprobe && command -v udevadm
+RUN command -v docker && command -v dockerd && command -v wget && command -v openFPGALoader && command -v usbip && command -v python3 && command -v nano && command -v nvim && command -v modprobe && command -v udevadm
